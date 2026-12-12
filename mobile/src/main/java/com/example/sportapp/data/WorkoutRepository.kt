@@ -315,8 +315,10 @@ class WorkoutRepository @Inject constructor(
                     rawTimestamp = workout.startTime,
                     rawDurationSeconds = workout.durationSeconds,
                     rawCalories = workout.totalCalories ?: 0.0,
-                    rawDistanceGps = workout.distanceGps ?: 0.0,
-                    rawDistanceSteps = workout.distanceSteps ?: 0.0
+                    rawDistanceGps = workout.distanceGps,
+                    rawDistanceSteps = workout.distanceSteps,
+                    rawAvgSpeedGps = resolveAvgSpeedKmh(workout.avgSpeedGps, workout.distanceGps, workout.durationSeconds),
+                    rawAvgSpeedSteps = resolveAvgSpeedKmh(workout.avgSpeedSteps, workout.distanceSteps, workout.durationSeconds)
                 )
             }
     }
@@ -336,8 +338,10 @@ class WorkoutRepository @Inject constructor(
                     rawTimestamp = workout.startTime,
                     rawDurationSeconds = workout.durationSeconds,
                     rawCalories = workout.totalCalories ?: 0.0,
-                    rawDistanceGps = workout.distanceGps ?: 0.0,
-                    rawDistanceSteps = workout.distanceSteps ?: 0.0
+                    rawDistanceGps = workout.distanceGps,
+                    rawDistanceSteps = workout.distanceSteps,
+                    rawAvgSpeedGps = resolveAvgSpeedKmh(workout.avgSpeedGps, workout.distanceGps, workout.durationSeconds),
+                    rawAvgSpeedSteps = resolveAvgSpeedKmh(workout.avgSpeedSteps, workout.distanceSteps, workout.durationSeconds)
                 )
             }
         }
@@ -364,8 +368,12 @@ class WorkoutRepository @Inject constructor(
             totalCalories = session.activeCalories,
             avgBpm = session.avgHeartRate?.toDouble(),
             maxBpm = session.maxHeartRate,
-            avgSpeedGps = session.avgSpeedMps,
-            maxSpeed = session.maxSpeedMps,
+            avgSpeedGps = resolveAvgSpeedKmh(
+                explicitSpeedKmh = session.avgSpeedMps?.times(3.6),
+                distanceMeters = session.distanceMeters,
+                durationSeconds = durationSeconds
+            ), // Convert MPS to KMH with distance/duration fallback
+            maxSpeed = session.maxSpeedMps?.times(3.6), // Convert MPS to KMH
             hcSessionId = session.hcSessionId,
             isSynced = true
         )
@@ -483,7 +491,7 @@ class WorkoutRepository @Inject constructor(
                 stepsMin = cadence,
                 distanceSteps = null,
                 distanceGps = currentDistance.toInt(),
-                speedGps = speed,
+                speedGps = speed?.times(3.6),
                 speedSteps = null,
                 altitude = loc?.altitude,
                 horizontalAccuracy = loc?.horizontalAccuracy,
@@ -495,5 +503,17 @@ class WorkoutRepository @Inject constructor(
         }
 
         return points
+    }
+
+    private fun resolveAvgSpeedKmh(
+        explicitSpeedKmh: Double?,
+        distanceMeters: Double?,
+        durationSeconds: Long
+    ): Double? {
+        if (explicitSpeedKmh != null) return explicitSpeedKmh
+        if (distanceMeters != null && distanceMeters > 0.0 && durationSeconds > 0L) {
+            return (distanceMeters / durationSeconds.toDouble()) * 3.6
+        }
+        return null
     }
 }

@@ -60,6 +60,7 @@
     - [x] **Naprawa danych w widgetach**: Statystyki na ekranie głównym i ogólnych statystykach are teraz poprawnie wyliczane i wyświetlane.
     - [x] Filtrowanie statystyk ogólnych (Ekran OverallStatsScreen).
     - [x] **Naprawa filtrów**: Poprawa działania filtrów na liście aktywności (ActivityList) - zaimplementowano reaktywne filtrowanie po typie i dacie.
+    - [x] **Zaawansowane filtry zakresowe (`FilterDialog`)**: Filtrowanie listy aktywności po zakresach dat, dystansu (GPS/kroki), czasu trwania, średniej prędkości (GPS/kroki) i spalonych kalorii wraz z walidacją, przyciskiem resetu i obsługą treningów indoor.
 - [x] **Ustawienia i Personalizacja (Mobile)**:
     - [x] Konfiguracja widgetów na ekranie głównym (wybór, kolejność).
     - [x] Wybór okresu raportowania (dziś, tydzień, m-c, rok).
@@ -107,6 +108,7 @@
 - [x] **Unit testy**:
     - [x] Testy logiki biznesowej (Kalkulatory, Repozytoria, ViewModele).
     - [x] **Testy edycji treningu**: Weryfikacja logiki przycinania i przeliczania statystyk in `ActivityTrimViewModel`.
+    - [x] **Testy filtrowania i sortowania aktywności**: Testy brzegowe BVA, tablicy decyzyjnej i ochrony zaznaczeń w `ActivityListViewModelTest` oraz konwersji jednostek HC w `WorkoutRepositoryTest`.
 - [ ] **Testy komponentów UI**:
     - [x] Weryfikacja wyświetlania wykresów i filtrowania (OverallStats).
     - [ ] **Testy ekranu szczegółów**: Weryfikacja interakcji z wykresami i mapą.

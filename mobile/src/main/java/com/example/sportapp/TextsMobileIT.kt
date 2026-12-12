@@ -608,4 +608,22 @@ object TextsMobileIT : MobileTexts {
     override val SUPPORT_LIFETIME_BUY = "A vita"
     override val SUPPORT_MONTHLY_SUB = "Mensilmente"
     override val SUPPORT_ICON_CHANGE_NOTICE = "Il cambio dell'icona potrebbe richiedere alcuni secondi o il riavvio del launcher."
+
+
+    // FIT / Export
+    override val SETTINGS_DEFAULT_EXPORT_FORMAT = "Formato di esportazione predefinito"
+    override val SETTINGS_DEFAULT_EXPORT_FORMAT_DESC = "Scegli il formato del file per la sincronizzazione automatica con Strava"
+    override val ACTIVITY_EXPORT_FIT = "Esporta in file .FIT"
+
+    // Filters
+    override val FILTER_MIN = "Min"
+    override val FILTER_MAX = "Max"
+    override val FILTER_APPLY = "Filtra"
+    override val FILTER_AVG_SPEED_GPS = "Veloc. media (GPS)"
+    override val FILTER_AVG_SPEED_STEPS = "Veloc. media (passi)"
+    override val FILTER_CALORIES_BURNED = "Calorie bruciate"
+    override val FILTER_DISTANCE_GPS = "Distanza (GPS)"
+    override val FILTER_DISTANCE_STEPS = "Distanza (passi)"
+    override val FILTER_DURATION = "Durata"
+    override val FILTER_RESET = "Azzera"
 }

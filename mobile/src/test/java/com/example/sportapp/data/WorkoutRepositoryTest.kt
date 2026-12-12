@@ -7,11 +7,16 @@ import com.example.sportapp.data.db.AppDatabase
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutDefinitionDao
 import com.example.sportapp.data.db.WorkoutEntity
+import com.example.sportapp.healthconnect.model.ExerciseSessionSyncDto
+import com.example.sportapp.healthconnect.model.SessionTimeSeries
+import com.example.sportapp.healthconnect.model.SpeedSample
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
+import java.time.Instant
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -75,5 +80,82 @@ class WorkoutRepositoryTest {
         
         assertEquals(1, all.size)
         assertEquals("Running", all[0].activityName)
+    }
+
+    @Test
+    fun `saveImportedSession converts mps to kmh in header and time series points`() = runTest {
+        val start = Instant.parse("2026-05-01T10:00:00Z")
+        val end = start.plusSeconds(3)
+        val dto = ExerciseSessionSyncDto(
+            hcSessionId = "hc-1",
+            title = "Running",
+            exerciseType = 56,
+            startTime = start,
+            endTime = end,
+            distanceMeters = 9.0,
+            activeCalories = 5.0,
+            avgSpeedMps = 3.0,
+            maxSpeedMps = 5.0
+        )
+        val timeSeries = SessionTimeSeries(
+            speeds = listOf(
+                SpeedSample(time = start.plusSeconds(1), speedMps = 2.5),
+                SpeedSample(time = start.plusSeconds(2), speedMps = 4.0)
+            )
+        )
+
+        val workoutId = repository.saveImportedSession(dto, timeSeries)
+        val savedWorkout = repository.getWorkoutById(workoutId)!!
+        val savedPoints = repository.getPointsForWorkout(workoutId)
+
+        assertEquals(10.8, savedWorkout.avgSpeedGps!!, 0.001)
+        assertEquals(18.0, savedWorkout.maxSpeed!!, 0.001)
+        assertNull(savedPoints[0].speedGps)
+        assertEquals(9.0, savedPoints[1].speedGps!!, 0.001)
+        assertEquals(14.4, savedPoints[2].speedGps!!, 0.001)
+    }
+
+    @Test
+    fun `saveImportedSession computes avgSpeedGps fallback from distance and duration when avgSpeedMps is null`() = runTest {
+        val start = Instant.parse("2026-05-01T12:00:00Z")
+        val end = start.plusSeconds(1800) // 30 minutes
+        val dto = ExerciseSessionSyncDto(
+            hcSessionId = "hc-fallback",
+            title = "Cycling",
+            exerciseType = 8,
+            startTime = start,
+            endTime = end,
+            distanceMeters = 10_000.0, // 10 km in 30 min = 20 km/h
+            avgSpeedMps = null
+        )
+
+        val workoutId = repository.saveImportedSession(dto, timeSeries = null)
+        val savedWorkout = repository.getWorkoutById(workoutId)!!
+
+        assertEquals(20.0, savedWorkout.avgSpeedGps!!, 0.001)
+    }
+
+    @Test
+    fun `getActivityItems preserves null raw GPS metrics for indoor workouts`() = runTest {
+        repository.insertWorkout(
+            WorkoutEntity(
+                activityName = "Strength",
+                startTime = 2000L,
+                durationFormatted = "00:45:00",
+                durationSeconds = 2700L,
+                distanceGps = null,
+                distanceSteps = null,
+                avgSpeedGps = null,
+                avgSpeedSteps = null,
+                totalCalories = 320.0
+            )
+        )
+
+        val items = repository.getActivityItems()
+        assertEquals(1, items.size)
+        assertNull(items[0].rawDistanceGps)
+        assertNull(items[0].rawDistanceSteps)
+        assertNull(items[0].rawAvgSpeedGps)
+        assertNull(items[0].rawAvgSpeedSteps)
     }
 }

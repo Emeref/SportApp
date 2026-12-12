@@ -524,6 +524,18 @@ interface MobileTexts {
     val SETTINGS_DEFAULT_EXPORT_FORMAT: String get() = "Default export format"
     val SETTINGS_DEFAULT_EXPORT_FORMAT_DESC: String get() = "Choose default format for auto-sync"
     val ACTIVITY_EXPORT_FIT: String get() = "Export to .FIT"
+
+    // Filters
+    val FILTER_MIN: String
+    val FILTER_MAX: String
+    val FILTER_APPLY: String
+    val FILTER_AVG_SPEED_GPS: String
+    val FILTER_AVG_SPEED_STEPS: String
+    val FILTER_CALORIES_BURNED: String
+    val FILTER_DISTANCE_GPS: String
+    val FILTER_DISTANCE_STEPS: String
+    val FILTER_DURATION: String
+    val FILTER_RESET: String
 }
 
 val LocalMobileTexts = staticCompositionLocalOf<MobileTexts> {

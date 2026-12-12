@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
@@ -29,9 +31,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.R
 import com.example.sportapp.data.model.getLocalizedActivityName
@@ -51,37 +55,37 @@ fun ActivityListScreen(
     onNavigateToSettings: () -> Unit
 ) {
     val texts = LocalMobileTexts.current
-    val activities by viewModel.activities.collectAsState()
-    val activityTypes by viewModel.activityTypes.collectAsState()
-    val definitions by viewModel.definitions.collectAsState()
-    val selectedTypes by viewModel.selectedTypes.collectAsState()
-    val startDate by viewModel.startDate.collectAsState()
-    val endDate by viewModel.endDate.collectAsState()
-    val sortColumn by viewModel.sortColumn.collectAsState()
-    val sortOrder by viewModel.sortOrder.collectAsState()
-    val selectedIds by viewModel.selectedIds.collectAsState()
-    val exportState by viewModel.exportState.collectAsState()
-    val importState by viewModel.importState.collectAsState()
-    val settings by viewModel.settings.collectAsState()
+    val activities by viewModel.activities.collectAsStateWithLifecycle()
+    val activityTypes by viewModel.activityTypes.collectAsStateWithLifecycle()
+    val definitions by viewModel.definitions.collectAsStateWithLifecycle()
+    val selectedTypes by viewModel.selectedTypes.collectAsStateWithLifecycle()
+    val filters by viewModel.filters.collectAsStateWithLifecycle()
+    val sortColumn by viewModel.sortColumn.collectAsStateWithLifecycle()
+    val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
+    val selectedIds by viewModel.selectedIds.collectAsStateWithLifecycle()
+    val exportState by viewModel.exportState.collectAsStateWithLifecycle()
+    val importState by viewModel.importState.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
     
     var showTypeMenu by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var showImportTypeDialog by remember { mutableStateOf<Uri?>(null) }
     var showExportFormatDialog by remember { mutableStateOf(false) }
+    var showFilterDialog by remember { mutableStateOf(false) }
     
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val sdf = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault())
 
     val horizontalScrollState = rememberScrollState()
     val lazyListState = rememberLazyListState()
 
-    val selectedActivities = activities.filter { it.id in selectedIds }
-    val canCompare = selectedActivities.size == 2 && 
-                   selectedActivities[0].type == selectedActivities[1].type
+    val selectedActivities = remember(activities, selectedIds) {
+        activities.filter { it.id in selectedIds }
+    }
+    val canCompare = selectedActivities.size == 2 &&
+        selectedActivities[0].type == selectedActivities[1].type
 
-    val visibleIds = remember(activities) { activities.map { it.id }.toSet() }
-    val visibleSelectedCount = remember(selectedIds, visibleIds) { selectedIds.count { it in visibleIds } }
+    val visibleSelectedCount = selectedActivities.size
     
     val triState = when {
         activities.isEmpty() -> ToggleableState.Off
@@ -103,10 +107,21 @@ fun ActivityListScreen(
         }
     }
 
+    if (showFilterDialog) {
+        FilterDialog(
+            initialFilters = filters,
+            onDismiss = { showFilterDialog = false },
+            onApply = { newFilters ->
+                viewModel.updateFilters(newFilters)
+                showFilterDialog = false
+            }
+        )
+    }
+
     // Export Format Dialog
     if (showExportFormatDialog) {
-        val selectedItems = activities.filter { it.id in selectedIds }
-        val allSupportGpx = selectedItems.all { it.rawDistanceGps > 0 }
+        val allSupportGpx = selectedActivities.isNotEmpty() &&
+            selectedActivities.all { (it.rawDistanceGps ?: 0.0) > 0.0 }
 
         AlertDialog(
             onDismissRequest = { showExportFormatDialog = false },
@@ -271,7 +286,17 @@ fun ActivityListScreen(
         AlertDialog(
             onDismissRequest = { showDeleteConfirmation = false },
             title = { Text(texts.ACTIVITY_CONFIRM_DELETE_TITLE) },
-            text = { Text(texts.ACTIVITY_DELETE_CONFIRM.replace("zaznaczone aktywności", "zaznaczone aktywności (${selectedIds.size})")) },
+            text = {
+                val confirmText = if (texts.ACTIVITY_DELETE_CONFIRM.contains("zaznaczone aktywności")) {
+                    texts.ACTIVITY_DELETE_CONFIRM.replace(
+                        "zaznaczone aktywności",
+                        "zaznaczone aktywności (${selectedActivities.size})"
+                    )
+                } else {
+                    "${texts.ACTIVITY_DELETE_CONFIRM} (${selectedActivities.size})"
+                }
+                Text(confirmText)
+            },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.deleteSelectedActivities()
@@ -341,7 +366,7 @@ fun ActivityListScreen(
                     }
                 },
                 actions = {
-                    if (selectedIds.isEmpty()) {
+                    if (selectedActivities.isEmpty()) {
                         IconButton(onClick = { importLauncher.launch("*/*") }) {
                             Icon(Icons.Default.UploadFile, contentDescription = texts.ACTIVITY_IMPORT_GPX)
                         }
@@ -373,90 +398,91 @@ fun ActivityListScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(texts.ACTIVITY_FILTERS, style = MaterialTheme.typography.titleSmall)
-                    
-                    Box {
-                        OutlinedButton(
-                            onClick = { showTypeMenu = true },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = when {
-                                    selectedTypes == null -> texts.ACTIVITY_ALL_TYPES
-                                    selectedTypes!!.isEmpty() -> texts.ACTIVITY_NONE
-                                    selectedTypes!!.size == 1 -> getLocalizedActivityName(selectedTypes!!.first(), texts)
-                                    else -> "${texts.ACTIVITY_FILTERS}: ${selectedTypes!!.size}"
-                                }
-                            )
-                            Icon(Icons.Default.ArrowDropDown, null)
-                        }
-                        DropdownMenu(
-                            expanded = showTypeMenu,
-                            onDismissRequest = { showTypeMenu = false },
-                            modifier = Modifier.fillMaxWidth(0.9f)
-                        ) {
-                            DropdownMenuItem(
-                                text = { 
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Checkbox(checked = selectedTypes == null, onCheckedChange = null)
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(texts.ACTIVITY_ALL)
-                                    }
-                                },
-                                onClick = { viewModel.toggleAllTypes() }
-                            )
-                            activityTypes.forEach { type ->
-                                DropdownMenuItem(
-                                    text = { 
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Checkbox(checked = selectedTypes?.contains(type) ?: true, onCheckedChange = null)
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(getLocalizedActivityName(type, texts))
-                                        }
-                                    },
-                                    onClick = { viewModel.toggleTypeSelection(type) }
-                                )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(texts.ACTIVITY_FILTERS, style = MaterialTheme.typography.titleSmall)
+                        if (filters.isActive || selectedTypes != null) {
+                            TextButton(
+                                onClick = { viewModel.resetFilters() },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(texts.FILTER_RESET, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
-
+                    
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                val cal = Calendar.getInstance()
-                                startDate?.let { cal.time = it }
-                                DatePickerDialog(context, { _, y, m, d ->
-                                    val date = Calendar.getInstance().apply { 
-                                        set(y, m, d, 0, 0, 0)
-                                        set(Calendar.MILLISECOND, 0)
-                                    }.time
-                                    viewModel.onDateRangeSelected(date, endDate)
-                                }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.CalendarToday, null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(startDate?.let { sdf.format(it) } ?: texts.ACTIVITY_FROM)
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                onClick = { showTypeMenu = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = when {
+                                        selectedTypes == null -> texts.ACTIVITY_ALL_TYPES
+                                        selectedTypes!!.isEmpty() -> texts.ACTIVITY_NONE
+                                        selectedTypes!!.size == 1 -> getLocalizedActivityName(selectedTypes!!.first(), texts)
+                                        else -> "${texts.ACTIVITY_FILTERS}: ${selectedTypes!!.size}"
+                                    },
+                                    maxLines = 1
+                                )
+                                Icon(Icons.Default.ArrowDropDown, null)
+                            }
+                            DropdownMenu(
+                                expanded = showTypeMenu,
+                                onDismissRequest = { showTypeMenu = false },
+                                modifier = Modifier.fillMaxWidth(0.9f)
+                            ) {
+                                DropdownMenuItem(
+                                    text = { 
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Checkbox(checked = selectedTypes == null, onCheckedChange = null)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(texts.ACTIVITY_ALL)
+                                        }
+                                    },
+                                    onClick = { viewModel.toggleAllTypes() }
+                                )
+                                activityTypes.forEach { type ->
+                                    DropdownMenuItem(
+                                        text = { 
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Checkbox(checked = selectedTypes?.contains(type) ?: true, onCheckedChange = null)
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(getLocalizedActivityName(type, texts))
+                                            }
+                                        },
+                                        onClick = { viewModel.toggleTypeSelection(type) }
+                                    )
+                                }
+                            }
                         }
 
-                        OutlinedButton(
-                            onClick = {
-                                val cal = Calendar.getInstance()
-                                endDate?.let { cal.time = it }
-                                DatePickerDialog(context, { _, y, m, d ->
-                                    val date = Calendar.getInstance().apply { 
-                                        set(y, m, d, 23, 59, 59)
-                                        set(Calendar.MILLISECOND, 999)
-                                    }.time
-                                    viewModel.onDateRangeSelected(startDate, date)
-                                }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
-                            },
-                            modifier = Modifier.weight(1f)
+                        Button(
+                            onClick = { showFilterDialog = true },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (filters.isActive) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.secondary
+                                }
+                            )
                         ) {
-                            Icon(Icons.Default.CalendarToday, null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.FilterList, null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(endDate?.let { sdf.format(it) } ?: texts.ACTIVITY_TO)
+                            val filterLabel = if (filters.activeCount > 0) {
+                                "${texts.ACTIVITY_FILTERS} (${filters.activeCount})"
+                            } else {
+                                texts.ACTIVITY_FILTERS
+                            }
+                            Text(filterLabel, maxLines = 1)
                         }
                     }
                 }
@@ -489,29 +515,45 @@ fun ActivityListScreen(
                                 HeaderCell(texts.ACTIVITY_DISTANCE_STEPS, 120.dp, SortColumn.DISTANCE_STEPS, sortColumn, sortOrder) { viewModel.onSortChanged(SortColumn.DISTANCE_STEPS) }
                             }
                             
-                            LazyColumn(modifier = Modifier.fillMaxWidth(), state = lazyListState) {
-                                items(activities) { activity ->
-                                    val isSelected = activity.id in selectedIds
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { viewModel.toggleSelection(activity.id) }
-                                            .padding(vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Checkbox(
-                                            checked = isSelected,
-                                            onCheckedChange = { viewModel.toggleSelection(activity.id) },
-                                            modifier = Modifier.width(48.dp)
-                                        )
-                                        DataCell(getLocalizedActivityName(activity.type, texts), 100.dp)
-                                        DataCell(activity.date, 150.dp)
-                                        DataCell(activity.duration, 100.dp)
-                                        DataCell(activity.calories, 80.dp)
-                                        DataCell(activity.distanceGps, 120.dp)
-                                        DataCell(activity.distanceSteps, 120.dp)
+                            if (activities.isEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(718.dp)
+                                        .fillMaxHeight()
+                                        .padding(vertical = 32.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = texts.ACTIVITY_EMPTY,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                LazyColumn(modifier = Modifier.fillMaxWidth(), state = lazyListState) {
+                                    items(activities, key = { it.id }) { activity ->
+                                        val isSelected = activity.id in selectedIds
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { viewModel.toggleSelection(activity.id) }
+                                                .padding(vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Checkbox(
+                                                checked = isSelected,
+                                                onCheckedChange = { viewModel.toggleSelection(activity.id) },
+                                                modifier = Modifier.width(48.dp)
+                                            )
+                                            DataCell(getLocalizedActivityName(activity.type, texts), 100.dp)
+                                            DataCell(activity.date, 150.dp)
+                                            DataCell(activity.duration, 100.dp)
+                                            DataCell(activity.calories, 80.dp)
+                                            DataCell(activity.distanceGps, 120.dp)
+                                            DataCell(activity.distanceSteps, 120.dp)
+                                        }
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                     }
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                 }
                             }
                         }
@@ -531,31 +573,31 @@ fun ActivityListScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            if (selectedIds.isNotEmpty()) {
+            if (selectedActivities.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (selectedIds.size == 1) {
+                    if (selectedActivities.size == 1) {
+                        val selectedId = selectedActivities.first().id
                         Button(
-                            onClick = { onNavigateToDetail(selectedIds.first()) },
+                            onClick = { onNavigateToDetail(selectedId) },
                             modifier = Modifier.weight(1.5f),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
                         ) {
                             Text(texts.ACTIVITY_DETAIL, fontSize = 12.sp)
                         }
                         Button(
-                            onClick = { onNavigateToTrim(selectedIds.first()) },
+                            onClick = { onNavigateToTrim(selectedId) },
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                         ) {
                             Text(texts.ACTIVITY_EDIT, fontSize = 12.sp)
                         }
-                    } else if (selectedIds.size == 2) {
+                    } else if (selectedActivities.size == 2) {
                         Button(
-                            onClick = { 
-                                val ids = selectedIds.toList()
-                                onNavigateToCompare(ids[0], ids[1])
+                            onClick = {
+                                onNavigateToCompare(selectedActivities[0].id, selectedActivities[1].id)
                             },
                             enabled = canCompare,
                             modifier = Modifier.weight(2.5f),
@@ -582,6 +624,307 @@ fun ActivityListScreen(
                 modifier = Modifier
                     .height(40.dp)
                     .padding(vertical = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun FilterDialog(
+    initialFilters: ActivityFilters,
+    onDismiss: () -> Unit,
+    onApply: (ActivityFilters) -> Unit
+) {
+    val texts = LocalMobileTexts.current
+    val sdf = remember { SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()) }
+    val context = LocalContext.current
+
+    // Local string state for date labels
+    var startDate by remember { mutableStateOf(initialFilters.startDate) }
+    var endDate by remember { mutableStateOf(initialFilters.endDate) }
+
+    // Helper to format initial numeric values for display
+    fun formatInitial(value: Double?): String = value?.let {
+        if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString()
+    } ?: ""
+
+    // Local string state for numeric inputs to allow seamless editing
+    var minDistanceGpsKm by remember { mutableStateOf(formatInitial(initialFilters.minDistanceGpsKm)) }
+    var maxDistanceGpsKm by remember { mutableStateOf(formatInitial(initialFilters.maxDistanceGpsKm)) }
+    var minDistanceStepsKm by remember { mutableStateOf(formatInitial(initialFilters.minDistanceStepsKm)) }
+    var maxDistanceStepsKm by remember { mutableStateOf(formatInitial(initialFilters.maxDistanceStepsKm)) }
+    var minDurationMinutes by remember { mutableStateOf(formatInitial(initialFilters.minDurationMinutes)) }
+    var maxDurationMinutes by remember { mutableStateOf(formatInitial(initialFilters.maxDurationMinutes)) }
+    var minAvgSpeedGpsKmh by remember { mutableStateOf(formatInitial(initialFilters.minAvgSpeedGpsKmh)) }
+    var maxAvgSpeedGpsKmh by remember { mutableStateOf(formatInitial(initialFilters.maxAvgSpeedGpsKmh)) }
+    var minAvgSpeedStepsKmh by remember { mutableStateOf(formatInitial(initialFilters.minAvgSpeedStepsKmh)) }
+    var maxAvgSpeedStepsKmh by remember { mutableStateOf(formatInitial(initialFilters.maxAvgSpeedStepsKmh)) }
+    var minCalories by remember { mutableStateOf(formatInitial(initialFilters.minCalories)) }
+    var maxCalories by remember { mutableStateOf(formatInitial(initialFilters.maxCalories)) }
+
+    val distGpsValidation = validateFilterRange(minDistanceGpsKm, maxDistanceGpsKm)
+    val distStepsValidation = validateFilterRange(minDistanceStepsKm, maxDistanceStepsKm)
+    val durationValidation = validateFilterRange(minDurationMinutes, maxDurationMinutes)
+    val speedGpsValidation = validateFilterRange(minAvgSpeedGpsKmh, maxAvgSpeedGpsKmh)
+    val speedStepsValidation = validateFilterRange(minAvgSpeedStepsKmh, maxAvgSpeedStepsKmh)
+    val caloriesValidation = validateFilterRange(minCalories, maxCalories)
+    val isDateRangeInvalid = isFilterDateRangeInvalid(startDate, endDate)
+
+    val hasValidationError = isDateRangeInvalid ||
+        distGpsValidation.hasError ||
+        distStepsValidation.hasError ||
+        durationValidation.hasError ||
+        speedGpsValidation.hasError ||
+        speedStepsValidation.hasError ||
+        caloriesValidation.hasError
+
+    fun clearDialogFields() {
+        startDate = null
+        endDate = null
+        minDistanceGpsKm = ""
+        maxDistanceGpsKm = ""
+        minDistanceStepsKm = ""
+        maxDistanceStepsKm = ""
+        minDurationMinutes = ""
+        maxDurationMinutes = ""
+        minAvgSpeedGpsKmh = ""
+        maxAvgSpeedGpsKmh = ""
+        minAvgSpeedStepsKmh = ""
+        maxAvgSpeedStepsKmh = ""
+        minCalories = ""
+        maxCalories = ""
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            shape = MaterialTheme.shapes.large
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(24.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(texts.ACTIVITY_FILTERS, style = MaterialTheme.typography.titleLarge)
+                    TextButton(
+                        onClick = { clearDialogFields() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(texts.FILTER_RESET)
+                    }
+                }
+
+                // Date Filters
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterDateButton(
+                        label = startDate?.let { sdf.format(it) } ?: texts.ACTIVITY_FROM,
+                        onClick = {
+                            val cal = Calendar.getInstance()
+                            startDate?.let { cal.time = it }
+                            DatePickerDialog(context, { _, y, m, d ->
+                                val date = Calendar.getInstance().apply { set(y, m, d, 0, 0, 0); set(Calendar.MILLISECOND, 0) }.time
+                                startDate = date
+                            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                        },
+                        isError = isDateRangeInvalid,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterDateButton(
+                        label = endDate?.let { sdf.format(it) } ?: texts.ACTIVITY_TO,
+                        onClick = {
+                            val cal = Calendar.getInstance()
+                            endDate?.let { cal.time = it }
+                            DatePickerDialog(context, { _, y, m, d ->
+                                val date = Calendar.getInstance().apply { set(y, m, d, 23, 59, 59); set(Calendar.MILLISECOND, 999) }.time
+                                endDate = date
+                            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                        },
+                        isError = isDateRangeInvalid,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                FilterRangeInput(
+                    label = texts.FILTER_DISTANCE_GPS,
+                    min = minDistanceGpsKm,
+                    max = maxDistanceGpsKm,
+                    onMinChange = { minDistanceGpsKm = it },
+                    onMaxChange = { maxDistanceGpsKm = it },
+                    isMinError = distGpsValidation.isMinError,
+                    isMaxError = distGpsValidation.isMaxError,
+                    placeholder = texts.UNIT_KM
+                )
+
+                FilterRangeInput(
+                    label = texts.FILTER_DISTANCE_STEPS,
+                    min = minDistanceStepsKm,
+                    max = maxDistanceStepsKm,
+                    onMinChange = { minDistanceStepsKm = it },
+                    onMaxChange = { maxDistanceStepsKm = it },
+                    isMinError = distStepsValidation.isMinError,
+                    isMaxError = distStepsValidation.isMaxError,
+                    placeholder = texts.UNIT_KM
+                )
+
+                FilterRangeInput(
+                    label = texts.FILTER_DURATION,
+                    min = minDurationMinutes,
+                    max = maxDurationMinutes,
+                    onMinChange = { minDurationMinutes = it },
+                    onMaxChange = { maxDurationMinutes = it },
+                    isMinError = durationValidation.isMinError,
+                    isMaxError = durationValidation.isMaxError,
+                    placeholder = "min"
+                )
+
+                FilterRangeInput(
+                    label = texts.FILTER_AVG_SPEED_GPS,
+                    min = minAvgSpeedGpsKmh,
+                    max = maxAvgSpeedGpsKmh,
+                    onMinChange = { minAvgSpeedGpsKmh = it },
+                    onMaxChange = { maxAvgSpeedGpsKmh = it },
+                    isMinError = speedGpsValidation.isMinError,
+                    isMaxError = speedGpsValidation.isMaxError,
+                    placeholder = texts.UNIT_KM_H
+                )
+
+                FilterRangeInput(
+                    label = texts.FILTER_AVG_SPEED_STEPS,
+                    min = minAvgSpeedStepsKmh,
+                    max = maxAvgSpeedStepsKmh,
+                    onMinChange = { minAvgSpeedStepsKmh = it },
+                    onMaxChange = { maxAvgSpeedStepsKmh = it },
+                    isMinError = speedStepsValidation.isMinError,
+                    isMaxError = speedStepsValidation.isMaxError,
+                    placeholder = texts.UNIT_KM_H
+                )
+
+                FilterRangeInput(
+                    label = texts.FILTER_CALORIES_BURNED,
+                    min = minCalories,
+                    max = maxCalories,
+                    onMinChange = { minCalories = it },
+                    onMaxChange = { maxCalories = it },
+                    isMinError = caloriesValidation.isMinError,
+                    isMaxError = caloriesValidation.isMaxError,
+                    placeholder = texts.UNIT_KCAL
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = { clearDialogFields() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(texts.FILTER_RESET)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = onDismiss,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(texts.SETTINGS_CANCEL)
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            enabled = !hasValidationError,
+                            onClick = {
+                                onApply(
+                                    ActivityFilters(
+                                        startDate = startDate,
+                                        endDate = endDate,
+                                        minDistanceGpsKm = parseFilterNumber(minDistanceGpsKm),
+                                        maxDistanceGpsKm = parseFilterNumber(maxDistanceGpsKm),
+                                        minDistanceStepsKm = parseFilterNumber(minDistanceStepsKm),
+                                        maxDistanceStepsKm = parseFilterNumber(maxDistanceStepsKm),
+                                        minDurationMinutes = parseFilterNumber(minDurationMinutes),
+                                        maxDurationMinutes = parseFilterNumber(maxDurationMinutes),
+                                        minAvgSpeedGpsKmh = parseFilterNumber(minAvgSpeedGpsKmh),
+                                        maxAvgSpeedGpsKmh = parseFilterNumber(maxAvgSpeedGpsKmh),
+                                        minAvgSpeedStepsKmh = parseFilterNumber(minAvgSpeedStepsKmh),
+                                        maxAvgSpeedStepsKmh = parseFilterNumber(maxAvgSpeedStepsKmh),
+                                        minCalories = parseFilterNumber(minCalories),
+                                        maxCalories = parseFilterNumber(maxCalories)
+                                    )
+                                )
+                            }
+                        ) {
+                            Text(texts.FILTER_APPLY)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FilterDateButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isError: Boolean = false
+) {
+    val borderColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
+    val contentColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = contentColor),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        Icon(Icons.Default.CalendarToday, null, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(label, fontSize = 12.sp)
+    }
+}
+
+@Composable
+fun FilterRangeInput(
+    label: String,
+    min: String,
+    max: String,
+    onMinChange: (String) -> Unit,
+    onMaxChange: (String) -> Unit,
+    isMinError: Boolean = false,
+    isMaxError: Boolean = false,
+    placeholder: String = ""
+) {
+    val texts = LocalMobileTexts.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = min,
+                onValueChange = onMinChange,
+                modifier = Modifier.weight(1f),
+                label = { Text(texts.FILTER_MIN, fontSize = 10.sp) },
+                placeholder = { if (placeholder.isNotEmpty()) Text(placeholder, fontSize = 10.sp) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                isError = isMinError,
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = max,
+                onValueChange = onMaxChange,
+                modifier = Modifier.weight(1f),
+                label = { Text(texts.FILTER_MAX, fontSize = 10.sp) },
+                placeholder = { if (placeholder.isNotEmpty()) Text(placeholder, fontSize = 10.sp) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                isError = isMaxError,
+                singleLine = true
             )
         }
     }
@@ -718,4 +1061,38 @@ fun VerticalScrollbar(
             }
         }
     }
+}
+
+internal data class FilterRangeValidation(
+    val isMinError: Boolean,
+    val isMaxError: Boolean
+) {
+    val hasError: Boolean get() = isMinError || isMaxError
+}
+
+internal fun parseFilterNumber(raw: String): Double? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    val parsed = trimmed.replace(',', '.').toDoubleOrNull() ?: return null
+    return if (parsed.isFinite() && parsed >= 0.0) parsed else null
+}
+
+internal fun validateFilterRange(minRaw: String, maxRaw: String): FilterRangeValidation {
+    val minTrimmed = minRaw.trim()
+    val maxTrimmed = maxRaw.trim()
+    val minVal = parseFilterNumber(minTrimmed)
+    val maxVal = parseFilterNumber(maxTrimmed)
+
+    val minFormatInvalid = minTrimmed.isNotEmpty() && minVal == null
+    val maxFormatInvalid = maxTrimmed.isNotEmpty() && maxVal == null
+    val invertedRange = minVal != null && maxVal != null && minVal > maxVal
+
+    return FilterRangeValidation(
+        isMinError = minFormatInvalid || invertedRange,
+        isMaxError = maxFormatInvalid || invertedRange
+    )
+}
+
+internal fun isFilterDateRangeInvalid(startDate: Date?, endDate: Date?): Boolean {
+    return startDate != null && endDate != null && startDate.after(endDate)
 }
