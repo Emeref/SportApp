@@ -8,10 +8,12 @@ data class ActivityItem(
     val calories: String,
     val distanceGps: String,
     val distanceSteps: String,
-    // Raw values for sorting
+    // Raw values for sorting and filtering
     val rawTimestamp: Long = 0L,
     val rawDurationSeconds: Long = 0L,
     val rawCalories: Double = 0.0,
-    val rawDistanceGps: Double = 0.0,
-    val rawDistanceSteps: Double = 0.0
+    val rawDistanceGps: Double? = null,
+    val rawDistanceSteps: Double? = null,
+    val rawAvgSpeedGps: Double? = null,
+    val rawAvgSpeedSteps: Double? = null
 )

@@ -43,6 +43,82 @@ sealed class ImportState {
     data class Warning(val warnings: List<String>, val onConfirm: () -> Unit) : ImportState()
 }
 
+data class ActivityFilters(
+    val startDate: Date? = null,
+    val endDate: Date? = null,
+    val minDistanceGpsKm: Double? = null,
+    val maxDistanceGpsKm: Double? = null,
+    val minDistanceStepsKm: Double? = null,
+    val maxDistanceStepsKm: Double? = null,
+    val minDurationMinutes: Double? = null,
+    val maxDurationMinutes: Double? = null,
+    val minAvgSpeedGpsKmh: Double? = null,
+    val maxAvgSpeedGpsKmh: Double? = null,
+    val minAvgSpeedStepsKmh: Double? = null,
+    val maxAvgSpeedStepsKmh: Double? = null,
+    val minCalories: Double? = null,
+    val maxCalories: Double? = null
+) {
+    val activeCount: Int
+        get() = listOf(
+            startDate != null || endDate != null,
+            minDistanceGpsKm != null || maxDistanceGpsKm != null,
+            minDistanceStepsKm != null || maxDistanceStepsKm != null,
+            minDurationMinutes != null || maxDurationMinutes != null,
+            minAvgSpeedGpsKmh != null || maxAvgSpeedGpsKmh != null,
+            minAvgSpeedStepsKmh != null || maxAvgSpeedStepsKmh != null,
+            minCalories != null || maxCalories != null
+        ).count { it }
+
+    val isActive: Boolean
+        get() = activeCount > 0
+
+    fun matches(item: ActivityItem): Boolean {
+        val dateMatch = (startDate == null || item.rawTimestamp >= startDate.time) &&
+            (endDate == null || item.rawTimestamp <= endDate.time)
+
+        val distGpsMatch = matchesNullableRange(
+            value = item.rawDistanceGps,
+            min = minDistanceGpsKm?.times(1000.0),
+            max = maxDistanceGpsKm?.times(1000.0)
+        )
+
+        val distStepsMatch = matchesNullableRange(
+            value = item.rawDistanceSteps,
+            min = minDistanceStepsKm?.times(1000.0),
+            max = maxDistanceStepsKm?.times(1000.0)
+        )
+
+        val durationMatch = (minDurationMinutes == null || item.rawDurationSeconds >= minDurationMinutes * 60.0) &&
+            (maxDurationMinutes == null || item.rawDurationSeconds <= maxDurationMinutes * 60.0)
+
+        // rawAvgSpeedGps/Steps are stored in km/h in the app model
+        val speedGpsMatch = matchesNullableRange(
+            value = item.rawAvgSpeedGps,
+            min = minAvgSpeedGpsKmh,
+            max = maxAvgSpeedGpsKmh
+        )
+
+        val speedStepsMatch = matchesNullableRange(
+            value = item.rawAvgSpeedSteps,
+            min = minAvgSpeedStepsKmh,
+            max = maxAvgSpeedStepsKmh
+        )
+
+        val caloriesMatch = (minCalories == null || item.rawCalories >= minCalories) &&
+            (maxCalories == null || item.rawCalories <= maxCalories)
+
+        return dateMatch && distGpsMatch && distStepsMatch && durationMatch &&
+            speedGpsMatch && speedStepsMatch && caloriesMatch
+    }
+
+    private fun matchesNullableRange(value: Double?, min: Double?, max: Double?): Boolean {
+        if (min == null && max == null) return true
+        val actual = value ?: return false
+        return (min == null || actual >= min) && (max == null || actual <= max)
+    }
+}
+
 @HiltViewModel
 class ActivityListViewModel @Inject constructor(
     private val repository: IWorkoutRepository,
@@ -61,11 +137,8 @@ class ActivityListViewModel @Inject constructor(
     private val _selectedTypes = MutableStateFlow<Set<String>?>(null)
     val selectedTypes = _selectedTypes.asStateFlow()
 
-    private val _startDate = MutableStateFlow<Date?>(null)
-    val startDate = _startDate.asStateFlow()
-
-    private val _endDate = MutableStateFlow<Date?>(null)
-    val endDate = _endDate.asStateFlow()
+    private val _filters = MutableStateFlow(ActivityFilters())
+    val filters = _filters.asStateFlow()
 
     private val _sortColumn = MutableStateFlow(SortColumn.DATE)
     val sortColumn = _sortColumn.asStateFlow()
@@ -88,51 +161,34 @@ class ActivityListViewModel @Inject constructor(
         initialValue = MobileSettingsState()
     )
 
-    val activities: StateFlow<List<ActivityItem>> = repository.getActivityItemsFlow()
+    private val filteredActivitiesFlow: Flow<List<ActivityItem>> = repository.getActivityItemsFlow()
         .combine(_selectedTypes) { all, types ->
             if (types == null) all else all.filter { it.type in types }
         }
-        .combine(_startDate) { filtered, start ->
-            if (start == null) filtered else filtered.filter { 
-                val date = parseDate(it.date)
-                date != null && (date.after(start) || isSameDay(date, start))
-            }
+        .combine(_filters) { filtered, f ->
+            filtered.filter { item -> f.matches(item) }
         }
-        .combine(_endDate) { filtered, end ->
-            if (end == null) filtered else filtered.filter { 
-                val date = parseDate(it.date)
-                date != null && (date.before(end) || isSameDay(date, end))
-            }
-        }
+
+    val activities: StateFlow<List<ActivityItem>> = filteredActivitiesFlow
         .combine(_sortColumn) { filtered, col ->
             val sorted = when (col) {
                 SortColumn.TYPE -> filtered.sortedBy { it.type.lowercase() }
                 SortColumn.DATE -> filtered.sortedBy { it.rawTimestamp }
                 SortColumn.DURATION -> filtered.sortedBy { it.rawDurationSeconds }
                 SortColumn.CALORIES -> filtered.sortedBy { it.rawCalories }
-                SortColumn.DISTANCE_GPS -> filtered.sortedBy { it.rawDistanceGps }
-                SortColumn.DISTANCE_STEPS -> filtered.sortedBy { it.rawDistanceSteps }
+                SortColumn.DISTANCE_GPS -> filtered.sortedBy { it.rawDistanceGps ?: 0.0 }
+                SortColumn.DISTANCE_STEPS -> filtered.sortedBy { it.rawDistanceSteps ?: 0.0 }
             }
             sorted
         }
         .combine(_sortOrder) { sorted, order ->
             if (order == SortOrder.DESC) sorted.reversed() else sorted
         }
+        .onEach { visibleItems ->
+            val visibleIds = visibleItems.mapTo(HashSet()) { it.id }
+            _selectedIds.update { current -> current.intersect(visibleIds) }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    private fun parseDate(dateStr: String): Date? {
-        return try {
-            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse(dateStr)
-        } catch (e: Exception) { null }
-    }
-
-    private fun isSameDay(d1: Date?, d2: Date?): Boolean {
-        if (d1 == null || d2 == null) return false
-        val cal1 = Calendar.getInstance().apply { time = d1 }
-        val cal2 = Calendar.getInstance().apply { time = d2 }
-        return cal1.get(Calendar.YEAR) == cal2.get(Calendar.YEAR) &&
-               cal1.get(Calendar.DAY_OF_YEAR) == cal2.get(Calendar.DAY_OF_YEAR)
-    }
 
     init {
         refreshActivityTypes()
@@ -175,20 +231,13 @@ class ActivityListViewModel @Inject constructor(
         _selectedTypes.value = null
     }
 
-    fun onDateRangeSelected(start: Date?, end: Date?) {
-        var finalStart = start
-        var finalEnd = end
-        
-        if (finalStart != null && finalEnd != null && finalStart.after(finalEnd)) {
-            if (_startDate.value != start) {
-                finalEnd = finalStart
-            } else {
-                finalStart = finalEnd
-            }
-        }
-        
-        _startDate.value = finalStart
-        _endDate.value = finalEnd
+    fun updateFilters(newFilters: ActivityFilters) {
+        _filters.value = newFilters
+    }
+
+    fun resetFilters() {
+        _filters.value = ActivityFilters()
+        _selectedTypes.value = null
     }
 
     fun onSortChanged(column: SortColumn) {
@@ -201,26 +250,23 @@ class ActivityListViewModel @Inject constructor(
     }
 
     fun toggleSelection(id: String) {
-        val current = _selectedIds.value
-        _selectedIds.value = if (current.contains(id)) {
-            current - id
-        } else {
-            current + id
+        _selectedIds.update { current ->
+            if (current.contains(id)) current - id else current + id
         }
     }
 
     fun toggleAllVisibleSelection() {
         val visibleActivities = activities.value
         if (visibleActivities.isEmpty()) return
-        
+
         val visibleIds = visibleActivities.map { it.id }.toSet()
-        val currentlySelected = _selectedIds.value
-        val visibleSelectedIds = currentlySelected.intersect(visibleIds)
-        
-        if (visibleSelectedIds.isNotEmpty()) {
-            _selectedIds.value = currentlySelected - visibleIds
-        } else {
-            _selectedIds.value = currentlySelected + visibleIds
+        _selectedIds.update { currentlySelected ->
+            val visibleSelectedIds = currentlySelected.intersect(visibleIds)
+            if (visibleSelectedIds.isNotEmpty()) {
+                currentlySelected - visibleIds
+            } else {
+                currentlySelected + visibleIds
+            }
         }
     }
 
@@ -230,7 +276,8 @@ class ActivityListViewModel @Inject constructor(
 
     fun deleteSelectedActivities() {
         viewModelScope.launch {
-            val idsToDelete = _selectedIds.value
+            val visibleIds = filteredActivitiesFlow.first().mapTo(HashSet()) { it.id }
+            val idsToDelete = _selectedIds.value.intersect(visibleIds)
             idsToDelete.forEach { id ->
                 val workoutId = id.toLongOrNull() ?: return@forEach
                 val workout = repository.getWorkoutById(workoutId)
@@ -244,10 +291,12 @@ class ActivityListViewModel @Inject constructor(
     }
 
     fun exportSelected(useSae: Boolean = false) {
-        val ids = _selectedIds.value.toList()
-        if (ids.isEmpty()) return
+        if (_selectedIds.value.isEmpty()) return
 
         viewModelScope.launch {
+            val visibleIds = filteredActivitiesFlow.first().mapTo(HashSet()) { it.id }
+            val ids = _selectedIds.value.intersect(visibleIds).toList()
+            if (ids.isEmpty()) return@launch
             val texts = getTexts()
             _exportState.value = ExportState.Exporting(0f, texts.VM_EXPORT_INITIALIZING)
             

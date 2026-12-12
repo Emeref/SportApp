@@ -590,7 +590,7 @@ object TextsMobilePT : MobileTexts {
     override val LIVE_TRACKING_BTN_FINISH = "Terminar"
     override val LIVE_TRACKING_BTN_VIEW_MAP = "Ver mapa"
     override val LIVE_TRACKING_PAUSED = "Pausa"
-
+    
     // Errors
     override val ERROR_WEARABLE_NOT_AVAILABLE = "Serviços Wearable indisponíveis neste dispositivo"
     override val ERROR_NO_WATCH_CONNECTED = "Nenhum relógio ligado encontrado"
@@ -608,4 +608,21 @@ object TextsMobilePT : MobileTexts {
     override val SUPPORT_LIFETIME_BUY = "Vitalício"
     override val SUPPORT_MONTHLY_SUB = "Mensalmente"
     override val SUPPORT_ICON_CHANGE_NOTICE = "A alteração do ícone pode demorar alguns segundos ou exigir o reinício do launcher."
+
+    // FIT / Export
+    override val SETTINGS_DEFAULT_EXPORT_FORMAT = "Formato de exportação padrão"
+    override val SETTINGS_DEFAULT_EXPORT_FORMAT_DESC = "Escolha o formato de ficheiro para sincronização automática com o Strava"
+    override val ACTIVITY_EXPORT_FIT = "Exportar para ficheiro .FIT"
+
+    // Filters
+    override val FILTER_MIN = "Mín"
+    override val FILTER_MAX = "Máx"
+    override val FILTER_APPLY = "Filtrar"
+    override val FILTER_AVG_SPEED_GPS = "Veloc. média (GPS)"
+    override val FILTER_AVG_SPEED_STEPS = "Veloc. média (passos)"
+    override val FILTER_CALORIES_BURNED = "Calorias queimadas"
+    override val FILTER_DISTANCE_GPS = "Distância (GPS)"
+    override val FILTER_DISTANCE_STEPS = "Distância (passos)"
+    override val FILTER_DURATION = "Duração"
+    override val FILTER_RESET = "Limpar"
 }

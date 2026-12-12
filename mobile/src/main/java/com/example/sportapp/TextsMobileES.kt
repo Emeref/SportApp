@@ -604,8 +604,25 @@ object TextsMobileES : MobileTexts {
 
     // Support System
     override val SUPPORT_TITLE = "Apoyar al autor"
-    override val SUPPORT_DISCLAIMER = "Todas las funciones son gratuitas. El nivel es un apoyo voluntario. Cambiar el icono es el único beneficio digital."
+    override val SUPPORT_DISCLAIMER = "Todas las funciones de la aplicación son gratuitas. El nivel es un apoyo voluntario. Cambiar el icono es el único beneficio digital."
     override val SUPPORT_LIFETIME_BUY = "De por vida"
     override val SUPPORT_MONTHLY_SUB = "Mensual"
     override val SUPPORT_ICON_CHANGE_NOTICE = "Cambiar el icono puede tardar unos segundos o requerir reiniciar el launcher."
+
+    // FIT / Export
+    override val SETTINGS_DEFAULT_EXPORT_FORMAT = "Formato de exportación predeterminado"
+    override val SETTINGS_DEFAULT_EXPORT_FORMAT_DESC = "Elige el formato de archivo para la sincronización automática con Strava"
+    override val ACTIVITY_EXPORT_FIT = "Exportar a archivo .FIT"
+
+    // Filters
+    override val FILTER_MIN = "Mín"
+    override val FILTER_MAX = "Máx"
+    override val FILTER_APPLY = "Filtrar"
+    override val FILTER_AVG_SPEED_GPS = "Veloc. media (GPS)"
+    override val FILTER_AVG_SPEED_STEPS = "Veloc. media (pasos)"
+    override val FILTER_CALORIES_BURNED = "Calorías quemadas"
+    override val FILTER_DISTANCE_GPS = "Distancia (GPS)"
+    override val FILTER_DISTANCE_STEPS = "Distancia (pasos)"
+    override val FILTER_DURATION = "Duración"
+    override val FILTER_RESET = "Restablecer"
 }

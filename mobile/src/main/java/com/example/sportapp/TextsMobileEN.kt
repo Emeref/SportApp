@@ -613,4 +613,16 @@ object TextsMobileEN : MobileTexts {
     override val SETTINGS_DEFAULT_EXPORT_FORMAT = "Default export format"
     override val SETTINGS_DEFAULT_EXPORT_FORMAT_DESC = "Choose file format for auto-synchronization with Strava"
     override val ACTIVITY_EXPORT_FIT = "Export to .FIT file"
+
+    // Filters
+    override val FILTER_MIN = "Min"
+    override val FILTER_MAX = "Max"
+    override val FILTER_APPLY = "Filter"
+    override val FILTER_AVG_SPEED_GPS = "Avg speed (GPS)"
+    override val FILTER_AVG_SPEED_STEPS = "Avg speed (steps)"
+    override val FILTER_CALORIES_BURNED = "Calories burned"
+    override val FILTER_DISTANCE_GPS = "Distance (GPS)"
+    override val FILTER_DISTANCE_STEPS = "Distance (steps)"
+    override val FILTER_DURATION = "Duration"
+    override val FILTER_RESET = "Reset"
 }

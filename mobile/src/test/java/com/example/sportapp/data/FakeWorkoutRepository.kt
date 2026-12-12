@@ -10,8 +10,8 @@ import com.example.sportapp.presentation.activities.ActivityItem
 import com.example.sportapp.presentation.settings.ReportingPeriod
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import java.text.SimpleDateFormat
 import java.time.Duration
 import java.util.*
 
@@ -94,26 +94,11 @@ class FakeWorkoutRepository : IWorkoutRepository {
     override fun formatDistance(meters: Double): String = "${meters.toInt()} m"
 
     override suspend fun getActivityItems(): List<ActivityItem> {
-        return workouts.value.map { workout ->
-            ActivityItem(
-                id = workout.id.toString(),
-                type = workout.activityName,
-                date = "2023-10-15 10:30",
-                duration = workout.durationFormatted,
-                calories = "${workout.totalCalories?.toInt()} kcal",
-                distanceGps = "${workout.distanceGps?.toInt()} m",
-                distanceSteps = "${workout.distanceSteps?.toInt()} m",
-                rawTimestamp = workout.startTime,
-                rawDurationSeconds = workout.durationSeconds,
-                rawCalories = workout.totalCalories ?: 0.0,
-                rawDistanceGps = workout.distanceGps ?: 0.0,
-                rawDistanceSteps = workout.distanceSteps ?: 0.0
-            )
-        }
+        return workouts.value.map(::mapWorkoutToItem)
     }
 
-    override fun getActivityItemsFlow(): Flow<List<ActivityItem>> = flow {
-        emit(getActivityItems())
+    override fun getActivityItemsFlow(): Flow<List<ActivityItem>> = workouts.map { list ->
+        list.map(::mapWorkoutToItem)
     }
 
     override fun getAllDefinitions(): Flow<List<WorkoutDefinition>> = definitions
@@ -193,4 +178,32 @@ class FakeWorkoutRepository : IWorkoutRepository {
     }
 
     override suspend fun isExportedToHC(activityId: Long): Boolean = exportedToHC.contains(activityId)
+
+    private fun mapWorkoutToItem(workout: WorkoutEntity): ActivityItem {
+        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        return ActivityItem(
+            id = workout.id.toString(),
+            type = workout.activityName,
+            date = sdf.format(Date(workout.startTime)),
+            duration = workout.durationFormatted,
+            calories = "${workout.totalCalories?.toInt() ?: 0} kcal",
+            distanceGps = formatDistance(workout.distanceGps ?: 0.0),
+            distanceSteps = formatDistance(workout.distanceSteps ?: 0.0),
+            rawTimestamp = workout.startTime,
+            rawDurationSeconds = workout.durationSeconds,
+            rawCalories = workout.totalCalories ?: 0.0,
+            rawDistanceGps = workout.distanceGps,
+            rawDistanceSteps = workout.distanceSteps,
+            rawAvgSpeedGps = resolveSpeedKmh(workout.avgSpeedGps, workout.distanceGps, workout.durationSeconds),
+            rawAvgSpeedSteps = resolveSpeedKmh(workout.avgSpeedSteps, workout.distanceSteps, workout.durationSeconds)
+        )
+    }
+
+    private fun resolveSpeedKmh(explicitSpeedKmh: Double?, distanceMeters: Double?, durationSeconds: Long): Double? {
+        if (explicitSpeedKmh != null) return explicitSpeedKmh
+        if (distanceMeters != null && distanceMeters > 0.0 && durationSeconds > 0L) {
+            return (distanceMeters / durationSeconds.toDouble()) * 3.6
+        }
+        return null
+    }
 }

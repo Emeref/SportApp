@@ -30,11 +30,14 @@ object TextsMobileFR : MobileTexts {
     override fun homeResultsToday() = "Résultats d'aujourd'hui :"
     override fun homeResultsWeek() = "Résultats de la semaine :"
     override fun homeResultsMonth(): String {
-        val monthName = Calendar.getInstance().getDisplayName(Calendar.MONTH, Calendar.LONG, Locale("fr", "FR"))
+        val monthName =
+            Calendar.getInstance().getDisplayName(Calendar.MONTH, Calendar.LONG, Locale("fr", "FR"))
         return "Résultats de $monthName :"
     }
+
     override fun homeResultsYear() = "Résultats de cette année :"
-    override fun homeResultsCustom(days: Int) = if (days == 1) "Résultats du dernier jour :" else "Résultats des $days derniers jours :"
+    override fun homeResultsCustom(days: Int) =
+        if (days == 1) "Résultats du dernier jour :" else "Résultats des $days derniers jours :"
 
     // Settings Screen
     override val SETTINGS_TITLE = "Paramètres"
@@ -87,7 +90,8 @@ object TextsMobileFR : MobileTexts {
     override val HC_SYNC_HEALTH_DATA = "Synchroniser avec Health Connect"
     override val HC_SYNC_WORKOUTS = "Importer entraînements de Health Connect"
     override val HC_SYNC_CONFIRM_TITLE = "Synchronisation des données"
-    override val HC_SYNC_CONFIRM_DESC = "Voulez-vous mettre à jour votre profil avec les données de Health Connect ?"
+    override val HC_SYNC_CONFIRM_DESC =
+        "Voulez-vous mettre à jour votre profil avec les données de Health Connect ?"
     override val HC_SYNC_SUCCESS = "Synchronisation réussie"
     override val HC_SYNC_ERROR = "Erreur de synchronisation"
     override val HC_SYNC_NO_DATA = "Aucune nouvelle donnée trouvée"
@@ -103,12 +107,15 @@ object TextsMobileFR : MobileTexts {
     // Stage 3 - Import Workouts
     override val HC_IMPORT_TITLE = "Importer entraînements"
     override val HC_IMPORT_ALREADY_IMPORTED = "Déjà importé"
-    override val HC_IMPORT_EMPTY = "Aucun entraînement trouvé dans Health Connect cette dernière semaine."
-    override val HC_IMPORT_CONFIRM_DESC_PLURAL = "Voulez-vous vraiment importer les entraînements sélectionnés ?"
+    override val HC_IMPORT_EMPTY =
+        "Aucun entraînement trouvé dans Health Connect cette dernière semaine."
+    override val HC_IMPORT_CONFIRM_DESC_PLURAL =
+        "Voulez-vous vraiment importer les entraînements sélectionnés ?"
     override val HC_IMPORT_SELECT_ALL = "Tout sélectionner"
     override fun hcImportSelected(count: Int) = "Importer sélectionnés ($count)"
     override fun hcImportConfirmDesc(count: Int) = "Voulez-vous importer $count entraînements ?"
-    override fun hcImportProgress(current: Int, total: Int) = "Importation de $current/$total entraînements..."
+    override fun hcImportProgress(current: Int, total: Int) =
+        "Importation de $current/$total entraînements..."
 
     // Stage 5 - Export
     override val HC_EXPORT_TO = "Exporter vers Health Connect"
@@ -117,7 +124,8 @@ object TextsMobileFR : MobileTexts {
     override val HC_EXPORT_ERROR = "Erreur d'exportation : "
     override val HC_EXPORT_PERMISSION_DENIED = "Permission d'écriture refusée dans Health Connect"
     override val SETTINGS_HC_AUTO_EXPORT = "Exportation automatique"
-    override val SETTINGS_HC_AUTO_EXPORT_DESC = "Exporter automatiquement les nouveaux entraînements vers Health Connect"
+    override val SETTINGS_HC_AUTO_EXPORT_DESC =
+        "Exporter automatiquement les nouveaux entraînements vers Health Connect"
 
     // Stage 6 - Sync Status
     override val SYNC_STATUS_TITLE = "Statut de synchronisation HC"
@@ -136,7 +144,8 @@ object TextsMobileFR : MobileTexts {
 
     // Health Connect Permissions Dialog
     override val HC_PERMISSIONS_DIALOG_TITLE = "Permissions requises"
-    override val HC_PERMISSIONS_DIALOG_DESC = "Les permissions d'écriture sont nécessaires pour exporter les entraînements vers Health Connect. Vous pouvez les accorder dans les paramètres système."
+    override val HC_PERMISSIONS_DIALOG_DESC =
+        "Les permissions d'écriture sont nécessaires pour exporter les entraînements vers Health Connect. Vous pouvez les accorder dans les paramètres système."
     override val HC_OPEN_SETTINGS = "Ouvrir les paramètres"
 
     // Health Data Screen
@@ -159,7 +168,8 @@ object TextsMobileFR : MobileTexts {
     // Activity List
     override val ACTIVITY_LIST_TITLE = "Liste des activités"
     override val ACTIVITY_EMPTY = "Aucune activité"
-    override val ACTIVITY_DELETE_CONFIRM = "Voulez-vous vraiment supprimer définitivement les activités sélectionnées de la base de données ?"
+    override val ACTIVITY_DELETE_CONFIRM =
+        "Voulez-vous vraiment supprimer définitivement les activités sélectionnées de la base de données ?"
     override val ACTIVITY_COMPARE = "Comparer"
     override val ACTIVITY_TRIM = "Rogner"
     override val ACTIVITY_DETAIL = "Détails"
@@ -179,7 +189,8 @@ object TextsMobileFR : MobileTexts {
     override val ACTIVITY_DISTANCE_STEPS = "Distance (pas)"
     override val ACTIVITY_DELETE = "Supprimer"
     override val ACTIVITY_IMPORT_SELECT_TYPE = "Choisir le type d'activité"
-    override val ACTIVITY_IMPORT_SELECT_DESC = "Choisissez le type d'entraînement pour le fichier GPX importé :"
+    override val ACTIVITY_IMPORT_SELECT_DESC =
+        "Choisissez le type d'entraînement pour le fichier GPX importé :"
     override val ACTIVITY_IMPORT_WARNING = "Avertissement"
     override val ACTIVITY_IMPORT_CONTINUE = "Continuer"
     override val ACTIVITY_IMPORT_PROGRESS = "Importation des données..."
@@ -199,8 +210,10 @@ object TextsMobileFR : MobileTexts {
     override val ACTIVITY_EXPORT_SAE = "Exporter SAE"
     override val ACTIVITY_IMPORT_SAE = "Importer SAE"
     override val ACTIVITY_EXPORT_FORMAT_SELECT = "Choisir le format d'exportation"
-    override val ACTIVITY_EXPORT_SAE_DESC = "Le format SAE (.sae) permet une sauvegarde complète de toutes les données d'entraînement, y compris l'intérieur (sans GPS)."
-    override val ACTIVITY_EXPORT_INCOMPATIBLE_GPX = "Certaines activités sélectionnées n'ont pas de données GPS et ne peuvent pas être exportées au format GPX."
+    override val ACTIVITY_EXPORT_SAE_DESC =
+        "Le format SAE (.sae) permet une sauvegarde complète de toutes les données d'entraînement, y compris l'intérieur (sans GPS)."
+    override val ACTIVITY_EXPORT_INCOMPATIBLE_GPX =
+        "Certaines activités sélectionnées n'ont pas de données GPS et ne peuvent pas être exportées au format GPX."
 
     // Activity Detail
     override val DETAIL_TITLE = "Détails de l'activité"
@@ -249,8 +262,12 @@ object TextsMobileFR : MobileTexts {
     override val STATS_SECTION_CHARTS = "Section : Graphiques de tendance"
     override val STATS_MOVE_UP = "Monter"
     override val STATS_MOVE_DOWN = "Descendre"
-    override fun chartDistanceGps(km: Boolean) = if (km) "Distance (GPS) en km" else "Distance (GPS) en m"
-    override fun chartDistanceSteps(km: Boolean) = if (km) "Distance (pas) en km" else "Distance (pas) en m"
+    override fun chartDistanceGps(km: Boolean) =
+        if (km) "Distance (GPS) en km" else "Distance (GPS) en m"
+
+    override fun chartDistanceSteps(km: Boolean) =
+        if (km) "Distance (pas) en km" else "Distance (pas) en m"
+
     override val CHART_STEPS = "Pas"
 
     // Definitions
@@ -269,7 +286,9 @@ object TextsMobileFR : MobileTexts {
     override val DEF_MOVE_UP = "Monter"
     override val DEF_MOVE_DOWN = "Descendre"
     override val DEF_DELETE_TITLE = "Supprimer l'activité"
-    override fun defDeleteConfirm(name: String) = "Voulez-vous vraiment supprimer l'activité '$name' ?"
+    override fun defDeleteConfirm(name: String) =
+        "Voulez-vous vraiment supprimer l'activité '$name' ?"
+
     override val DEF_NEW_ACTIVITY = "Nouvelle activité"
     override val DEF_EDIT_ACTIVITY = "Modifier l'activité"
     override val DEF_NAME_LABEL = "Nom de l'activité"
@@ -360,21 +379,27 @@ object TextsMobileFR : MobileTexts {
 
     // ViewModels Messages
     override val VM_EXPORT_INITIALIZING = "Initialisation de l'exportation..."
-    override fun vmExportGenerating(name: String, current: Int, total: Int) = "Génération : $name ($current/$total)"
+    override fun vmExportGenerating(name: String, current: Int, total: Int) =
+        "Génération : $name ($current/$total)"
+
     override val VM_EXPORT_NO_FILES = "Aucun fichier généré."
     override val VM_EXPORT_ZIPPING = "Compression ZIP..."
     override fun vmExportError(msg: String) = "Erreur lors de l'exportation : $msg"
     override val VM_IMPORT_OPEN_ERROR = "Impossible d'ouvrir le fichier"
-    override val VM_IMPORT_DUPLICATE_WARNING = "Doublon potentiel détecté (même date de début et durée)."
+    override val VM_IMPORT_DUPLICATE_WARNING =
+        "Doublon potentiel détecté (même date de début et durée)."
     override val VM_IMPORT_DUPLICATE_WARNING_DESC = "Voulez-vous quand même continuer ?"
     override val VM_IMPORT_SUCCESS = "Entraînement importé avec succès."
     override fun vmImportError(msg: String) = "Erreur d'importation : $msg"
 
     // Gpx Importer
     override val GPX_NO_POINTS = "Le fichier GPX ne contient pas de points de trajet."
-    override val GPX_WARN_HR = "Le fichier contient des données de FC, mais l'activité choisie ne les supporte pas."
-    override val GPX_WARN_ELE = "Le fichier contient des données d'altitude, mais l'activité choisie ne les supporte pas."
-    override val GPX_WARN_CADENCE = "Le fichier contient des données de cadence, mais l'activité choisie ne les supporte pas."
+    override val GPX_WARN_HR =
+        "Le fichier contient des données de FC, mais l'activité choisie ne les supporte pas."
+    override val GPX_WARN_ELE =
+        "Le fichier contient des données d'altitude, mais l'activité choisie ne les supporte pas."
+    override val GPX_WARN_CADENCE =
+        "Le fichier contient des données de cadence, mais l'activité choisie ne les supporte pas."
 
     // Periods
     override val PERIOD_TODAY = "Aujourd'hui"
@@ -444,7 +469,8 @@ object TextsMobileFR : MobileTexts {
     // Trim Screen
     override val TRIM_TITLE = "Modifier l'entraînement (Rognage)"
     override val TRIM_CONFIRM_TITLE = "Confirmer le rognage"
-    override val TRIM_CONFIRM_DESC = "Voulez-vous vraiment supprimer les données en dehors de la plage sélectionnée ? Ces données seront définitivement effacées."
+    override val TRIM_CONFIRM_DESC =
+        "Voulez-vous vraiment supprimer les données en dehors de la plage sélectionnée ? Ces données seront définitivement effacées."
     override val TRIM_SAVE_BTN = "Rogner et enregistrer"
     override val TRIM_CHART_HR = "Graphique FC"
     override val TRIM_RANGE_TITLE = "Choisir la plage d'entraînement"
@@ -524,6 +550,7 @@ object TextsMobileFR : MobileTexts {
             else -> getSensorLabel(id)
         }
     }
+
     override fun getSensorLabel(id: String): String {
         return when (id) {
             "bpm" -> SENSOR_HEART_RATE
@@ -573,7 +600,8 @@ object TextsMobileFR : MobileTexts {
     override val STRAVA_SYNCING = "Envoi..."
     override val STRAVA_AUTH_ERROR = "Erreur d'autorisation"
     override val SETTINGS_STRAVA_AUTO_EXPORT = "Exportation automatique"
-    override val SETTINGS_STRAVA_AUTO_EXPORT_DESC = "Envoyer automatiquement les nouveaux entraînements vers Strava"
+    override val SETTINGS_STRAVA_AUTO_EXPORT_DESC =
+        "Envoyer automatiquement les nouveaux entraînements vers Strava"
     override val STRAVA_SYNC_LOG = "Historique de synchronisation"
     override val STRAVA_SYNC_LOG_EMPTY = "Aucun historique de synchronisation"
 
@@ -604,8 +632,28 @@ object TextsMobileFR : MobileTexts {
 
     // Support System
     override val SUPPORT_TITLE = "Soutenir l'auteur"
-    override val SUPPORT_DISCLAIMER = "Toutes les fonctions de l'application sont gratuites. Le choix du niveau est un soutien volontaire. Le changement d'icône est le seul avantage numérique."
+    override val SUPPORT_DISCLAIMER =
+        "Toutes les fonctions de l'application sont gratuites. Le choix du niveau est un soutien volontaire. Le changement d'icône est le seul avantage numérique."
     override val SUPPORT_LIFETIME_BUY = "À vie"
     override val SUPPORT_MONTHLY_SUB = "Mensuel"
-    override val SUPPORT_ICON_CHANGE_NOTICE = "Le changement d'icône peut prendre quelques secondes ou nécessiter un redémarrage du launcher."
+    override val SUPPORT_ICON_CHANGE_NOTICE =
+        "Le changement d'icône peut prendre quelques secondes ou nécessiter un redémarrage du launcher."
+
+    // FIT / Export
+    override val SETTINGS_DEFAULT_EXPORT_FORMAT = "Format d'exportation par défaut"
+    override val SETTINGS_DEFAULT_EXPORT_FORMAT_DESC =
+        "Choisissez le format de fichier pour la synchronisation automatique avec Strava"
+    override val ACTIVITY_EXPORT_FIT = "Exporter vers un fichier .FIT"
+
+    // Filters
+    override val FILTER_MIN = "Min"
+    override val FILTER_MAX = "Max"
+    override val FILTER_APPLY = "Filtrer"
+    override val FILTER_AVG_SPEED_GPS = "Vitesse moy. (GPS)"
+    override val FILTER_AVG_SPEED_STEPS = "Vitesse moy. (pas)"
+    override val FILTER_CALORIES_BURNED = "Calories brûlées"
+    override val FILTER_DISTANCE_GPS = "Distance (GPS)"
+    override val FILTER_DISTANCE_STEPS = "Distance (pas)"
+    override val FILTER_DURATION = "Durée"
+    override val FILTER_RESET = "Réinitialiser"
 }
