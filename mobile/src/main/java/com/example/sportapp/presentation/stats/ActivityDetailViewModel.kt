@@ -16,6 +16,7 @@ import androidx.work.workDataOf
 import com.example.sportapp.data.*
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutPointEntity
+import com.example.sportapp.data.export.FileNameSanitizer
 import com.example.sportapp.data.export.FitExporter
 import com.example.sportapp.data.export.GpxExporter
 import com.example.sportapp.data.model.WorkoutLap
@@ -425,13 +426,12 @@ class ActivityDetailViewModel @Inject constructor(
                 exportDir.mkdirs()
 
                 val sdf = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US)
-                val baseName = "${workout.activityName}_${sdf.format(Date(workout.startTime))}"
-                    .replace(" ", "_")
-                    .replace(":", "")
-                
-                val extension = if (useSae) "sae" else "gpx"
+                val safeActivity = FileNameSanitizer.sanitizeBaseName(workout.activityName)
+                val baseName = "${safeActivity}_${sdf.format(Date(workout.startTime))}"
+
+                val extension = FileNameSanitizer.sanitizeExtension(if (useSae) "sae" else "gpx")
                 val fileName = "$baseName.$extension"
-                val file = File(exportDir, fileName)
+                val file = FileNameSanitizer.resolveSafeExportFile(exportDir, fileName)
 
                 if (useSae) {
                     val saeContent = exportImportManager.exportToSae(activityId)
@@ -483,10 +483,10 @@ class ActivityDetailViewModel @Inject constructor(
     suspend fun getExportFileName(format: ExportFormat): String = withContext(Dispatchers.IO) {
         val workout = repository.getWorkoutById(activityId) ?: throw Exception("Workout not found")
         val sdf = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US)
-        val baseName = "${workout.activityName}_${sdf.format(Date(workout.startTime))}"
-            .replace(" ", "_")
-            .replace(":", "")
-        "$baseName.${format.name.lowercase()}"
+        val safeActivity = FileNameSanitizer.sanitizeBaseName(workout.activityName)
+        val baseName = "${safeActivity}_${sdf.format(Date(workout.startTime))}"
+        val ext = FileNameSanitizer.sanitizeExtension(format.name)
+        "$baseName.$ext"
     }
 
     fun resetFileExportState() {

@@ -206,4 +206,19 @@ class FakeWorkoutRepository : IWorkoutRepository {
         }
         return null
     }
+
+    override suspend fun insertWorkoutWithPointsAndLaps(
+        workout: WorkoutEntity,
+        points: List<WorkoutPointEntity>,
+        laps: List<WorkoutLap>
+    ): Long {
+        val workoutId = insertWorkout(workout)
+        if (points.isNotEmpty()) {
+            insertPoints(points.map { it.copy(workoutId = workoutId) })
+        }
+        if (laps.isNotEmpty()) {
+            insertLaps(laps.map { it.copy(workoutId = workoutId) })
+        }
+        return workoutId
+    }
 }

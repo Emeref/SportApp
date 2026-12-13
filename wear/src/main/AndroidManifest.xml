@@ -32,10 +32,6 @@
         android:theme="@style/AppTheme"
         android:name=".WearApp">
 
-        <meta-data
-            android:name="com.google.android.geo.API_KEY"
-            android:value="${MAPS_API_KEY}"/>
-
         <service
             android:enabled="true"
             android:exported="false"

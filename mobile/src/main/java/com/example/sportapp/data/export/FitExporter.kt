@@ -18,7 +18,9 @@ class FitExporter : ActivityExporter {
         laps: List<WorkoutLap>
     ): ByteArray {
         val tempFile = java.io.File.createTempFile("fit_export", ".fit")
-        val encoder = FileEncoder(tempFile, Fit.ProtocolVersion.V2_0)
+        var encoder: FileEncoder? = null
+        try {
+            encoder = FileEncoder(tempFile, Fit.ProtocolVersion.V2_0)
 
         // 1. File ID
         val fileIdMesg = FileIdMesg().apply {
@@ -131,13 +133,16 @@ class FitExporter : ActivityExporter {
             setFirstLapIndex(0)
             setNumLaps(if (laps.isNotEmpty()) laps.size else 1)
         }
-        encoder.write(sessionMesg)
+            encoder.write(sessionMesg)
 
-        encoder.close()
-        
-        val bytes = tempFile.readBytes()
-        tempFile.delete()
-        return bytes
+            encoder.close()
+            encoder = null
+
+            return tempFile.readBytes()
+        } finally {
+            runCatching { encoder?.close() }
+            tempFile.delete()
+        }
     }
 
     private fun semicircles(degrees: Double): Int {

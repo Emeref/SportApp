@@ -111,20 +111,26 @@ fun StravaSettingsScreen(
                             .fillMaxWidth()
                             .height(48.dp)
                             .clickable {
-                                val clientId = BuildConfig.STRAVA_CLIENT_ID
+                                val clientId = BuildConfig.STRAVA_CLIENT_ID.trim()
+                                if (clientId.isBlank()) return@clickable
                                 val redirectUri = "sportapp://strava"
-                                
-                                val authUrl = Uri.parse("https://www.strava.com/oauth/authorize")
-                                    .buildUpon()
-                                    .appendQueryParameter("client_id", clientId)
-                                    .appendQueryParameter("redirect_uri", redirectUri)
-                                    .appendQueryParameter("response_type", "code")
-                                    .appendQueryParameter("approval_prompt", "auto")
-                                    .appendQueryParameter("scope", "activity:write,activity:read_all")
-                                    .build()
-                                
-                                val intent = CustomTabsIntent.Builder().build()
-                                intent.launchUrl(context, authUrl)
+                                val oauthState = StravaStorage.generateOAuthState()
+
+                                scope.launch {
+                                    stravaStorage.savePendingOAuthState(oauthState)
+                                    val authUrl = Uri.parse("https://www.strava.com/oauth/authorize")
+                                        .buildUpon()
+                                        .appendQueryParameter("client_id", clientId)
+                                        .appendQueryParameter("redirect_uri", redirectUri)
+                                        .appendQueryParameter("response_type", "code")
+                                        .appendQueryParameter("approval_prompt", "auto")
+                                        .appendQueryParameter("scope", "activity:write,activity:read_all")
+                                        .appendQueryParameter("state", oauthState)
+                                        .build()
+
+                                    val intent = CustomTabsIntent.Builder().build()
+                                    intent.launchUrl(context, authUrl)
+                                }
                             }
                     )
                 }

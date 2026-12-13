@@ -13,25 +13,6 @@ import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material.*
 import com.example.sportapp.LocalWearTexts
 import com.example.sportapp.presentation.sensors.WorkoutStatus
-import com.example.sportapp.presentation.settings.HealthData
-
-// This component seems redundant now that we have DynamicWorkoutScreen, 
-// but I will fix it to keep the project compilable if it's still used.
-
-@Composable
-fun WorkoutControlScreen(
-    workoutType: String,
-    healthData: HealthData,
-    onWorkoutFinished: (String, List<Pair<String, String>>) -> Unit
-) {
-    val texts = LocalWearTexts.current
-    // Note: This is a placeholder for backward compatibility
-    // In the new system, we should use DynamicWorkoutScreen directly from MainActivity
-    
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(texts.WORKOUT_READY_MSG)
-    }
-}
 
 @Composable
 fun WorkoutControls(

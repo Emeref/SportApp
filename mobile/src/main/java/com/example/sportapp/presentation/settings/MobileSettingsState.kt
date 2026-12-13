@@ -81,5 +81,6 @@ data class MobileSettingsState(
     val defaultExportFormat: ExportFormat = ExportFormat.GPX,
     val hcPermissionsDeniedCount: Int = 0,
     val conflictResolutionPolicy: ConflictResolutionPolicy = ConflictResolutionPolicy.NEWER_WINS,
-    val activeIconTier: Int = 0
+    val activeIconTier: Int = 0,
+    val testBillingUnlocked: Boolean = false
 )

@@ -15,7 +15,8 @@ Ponadto chcesz aby aplikacja działała szybko i była dobrze skonfigurowana.
 - Obsługuj `Ambient Mode` dla każdego ekranu.
 - Zawsze używaj `Ambient Mode` lub `Wakelock` podczas aktywnego treningu, aby zapobiec uśpieniu sensorów GPS/HR.
 - Kolory: Ciemny motyw (AMOLED-friendly), główny akcent: Szary półprzezroczysty.
-- Sensory: Używaj wzorca `remember*` z pakietu `presentation.sensors`.
+- Sensory: Odczyt czujników sprzętowych i GPS na zegarku odbywa się wyłącznie w usłudze pierwszoplanowej `WorkoutService` (nie subskrybuj surowych sensorów bezpośrednio w funkcjach `@Composable`).
+- Mapa trasy: Mapa jest wyświetlana wyłącznie w aplikacji mobilnej (`:mobile`) — nigdy nie renderuj mapy ani nie dodawaj zależności Google Maps SDK na zegarku (`:wear`).
 - Lokalizacja: Zawsze sprawdzaj uprawnienia (Permissions) przed odpaleniem sensorów.
 - Wszystkie sensory wymagające uprawnień muszą mieć obsłużony stan 'Brak uprawnień' (Permission Denied) w sposób czytelny dla użytkownika (np. ekran z prośą o włączenie w ustawieniach).
 

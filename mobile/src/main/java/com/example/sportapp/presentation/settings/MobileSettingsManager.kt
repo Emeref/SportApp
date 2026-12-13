@@ -46,6 +46,7 @@ class MobileSettingsManager @Inject constructor(@ApplicationContext private val 
         private val HC_PERMISSIONS_DENIED_COUNT = intPreferencesKey("hc_permissions_denied_count")
         private val CONFLICT_POLICY = stringPreferencesKey("conflict_policy")
         private val ACTIVE_ICON_TIER = intPreferencesKey("active_icon_tier")
+        private val TEST_BILLING_UNLOCKED = booleanPreferencesKey("test_billing_unlocked")
     }
 
     val settingsFlow: Flow<MobileSettingsState> = context.dataStore.data.map { preferences ->
@@ -107,7 +108,8 @@ class MobileSettingsManager @Inject constructor(@ApplicationContext private val 
             conflictResolutionPolicy = ConflictResolutionPolicy.valueOf(
                 preferences[CONFLICT_POLICY] ?: defaultState.conflictResolutionPolicy.name
             ),
-            activeIconTier = preferences[ACTIVE_ICON_TIER] ?: defaultState.activeIconTier
+            activeIconTier = preferences[ACTIVE_ICON_TIER] ?: defaultState.activeIconTier,
+            testBillingUnlocked = preferences[TEST_BILLING_UNLOCKED] ?: defaultState.testBillingUnlocked
         )
     }
 
@@ -131,6 +133,7 @@ class MobileSettingsManager @Inject constructor(@ApplicationContext private val 
             preferences[HC_PERMISSIONS_DENIED_COUNT] = state.hcPermissionsDeniedCount
             preferences[CONFLICT_POLICY] = state.conflictResolutionPolicy.name
             preferences[ACTIVE_ICON_TIER] = state.activeIconTier
+            preferences[TEST_BILLING_UNLOCKED] = state.testBillingUnlocked
         }
         syncAllToWatch(state)
         requestFullSyncFromWatch()
@@ -224,5 +227,11 @@ class MobileSettingsManager @Inject constructor(@ApplicationContext private val 
     @Deprecated("Use syncAllToWatch", ReplaceWith("syncAllToWatch(state)"))
     private suspend fun syncHealthData(healthData: HealthData) {
         // No longer used, handled by syncAllToWatch
+    }
+
+    suspend fun updateTestBillingUnlocked(unlocked: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[TEST_BILLING_UNLOCKED] = unlocked
+        }
     }
 }

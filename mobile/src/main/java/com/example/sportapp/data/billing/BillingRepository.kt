@@ -3,22 +3,58 @@ package com.example.sportapp.data.billing
 import android.app.Activity
 import android.content.Context
 import com.android.billingclient.api.*
+import com.example.sportapp.presentation.settings.IconManager
+import com.example.sportapp.presentation.settings.MobileSettingsManager
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class BillingRepository @Inject constructor(
-    @ApplicationContext private val context: Context
+class BillingRepository internal constructor(
+    private val context: Context,
+    private val settingsManager: MobileSettingsManager,
+    private val iconManager: IconManager,
+    autoConnect: Boolean,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : PurchasesUpdatedListener, BillingClientStateListener {
 
-    private val billingClient = BillingClient.newBuilder(context)
-        .setListener(this)
-        .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
-        .build()
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        settingsManager: MobileSettingsManager,
+        iconManager: IconManager
+    ) : this(
+        context = context,
+        settingsManager = settingsManager,
+        iconManager = iconManager,
+        autoConnect = true,
+        ioDispatcher = Dispatchers.IO
+    )
+
+    private val repositoryScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val stateLock = Any()
+
+    private var activeInappTiers: Set<Int> = emptySet()
+    private var activeSubsTiers: Set<Int> = emptySet()
+    private var inappLoaded: Boolean = false
+    private var subsLoaded: Boolean = false
+    private var isTestUnlocked: Boolean = false
+
+    private val billingClient: BillingClient by lazy {
+        BillingClient.newBuilder(context)
+            .setListener(this)
+            .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+            .build()
+    }
 
     private val _isBillingReady = MutableStateFlow(false)
     val isBillingReady: StateFlow<Boolean> = _isBillingReady.asStateFlow()
@@ -30,13 +66,30 @@ class BillingRepository @Inject constructor(
     val productDetails: StateFlow<Map<String, ProductDetails>> = _productDetails.asStateFlow()
 
     companion object {
+        val ALL_TIERS: Set<Int> = (1..6).toSet()
         val SUBS_IDS = (1..6).map { "tier${it}_monthly" }
         val INAPP_IDS = (1..6).map { "tier${it}_lifetime" }
         val ALL_IDS = SUBS_IDS + INAPP_IDS
+
+        internal fun extractTierFromProductId(productId: String): Int? {
+            val tier = productId.filter { it.isDigit() }.toIntOrNull()
+            return tier?.takeIf { it in ALL_TIERS }
+        }
     }
 
     init {
-        startConnection()
+        repositoryScope.launch {
+            val persistedTestUnlock = settingsManager.settingsFlow.first().testBillingUnlocked
+            if (persistedTestUnlock) {
+                synchronized(stateLock) {
+                    isTestUnlocked = true
+                    _purchasedTiers.value = ALL_TIERS
+                }
+            }
+        }
+        if (autoConnect) {
+            startConnection()
+        }
     }
 
     fun startConnection() {
@@ -82,42 +135,78 @@ class BillingRepository @Inject constructor(
     fun queryPurchases() {
         if (!billingClient.isReady) return
 
-        // Query In-App
         billingClient.queryPurchasesAsync(
             QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()
         ) { billingResult, purchases ->
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                processPurchases(purchases)
+                handleQueriedPurchases(BillingClient.ProductType.INAPP, purchases)
             }
         }
 
-        // Query Subs
         billingClient.queryPurchasesAsync(
             QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
         ) { billingResult, purchases ->
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                processPurchases(purchases)
+                handleQueriedPurchases(BillingClient.ProductType.SUBS, purchases)
             }
         }
     }
 
-    private fun processPurchases(purchases: List<Purchase>) {
-        val activeTiers = mutableSetOf<Int>()
+    private fun handleQueriedPurchases(productType: String, purchases: List<Purchase>) {
+        val activeProductIds = mutableListOf<String>()
         purchases.forEach { purchase ->
             if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
                 if (!purchase.isAcknowledged) {
                     acknowledgePurchase(purchase)
                 }
-                
-                purchase.products.forEach { productId ->
-                    val tier = productId.filter { it.isDigit() }.toIntOrNull()
-                    if (tier != null) {
-                        activeTiers.add(tier)
-                    }
-                }
+                activeProductIds.addAll(purchase.products)
             }
         }
-        _purchasedTiers.value += activeTiers
+        onProductTypePurchasesLoaded(productType, activeProductIds)
+    }
+
+    internal fun onProductTypePurchasesLoaded(productType: String, purchasedProductIds: List<String>) {
+        val tiers = purchasedProductIds.mapNotNull(::extractTierFromProductId).toSet()
+        var shouldVerifyIcon = false
+        val effectiveTiers: Set<Int>
+
+        synchronized(stateLock) {
+            when (productType) {
+                BillingClient.ProductType.INAPP -> {
+                    activeInappTiers = tiers
+                    inappLoaded = true
+                }
+                BillingClient.ProductType.SUBS -> {
+                    activeSubsTiers = tiers
+                    subsLoaded = true
+                }
+            }
+            effectiveTiers = if (isTestUnlocked) ALL_TIERS else (activeInappTiers + activeSubsTiers)
+            _purchasedTiers.value = effectiveTiers
+            shouldVerifyIcon = inappLoaded && subsLoaded && !isTestUnlocked
+        }
+
+        if (shouldVerifyIcon) {
+            enforceEntitledActiveIcon(effectiveTiers)
+        }
+    }
+
+    private fun enforceEntitledActiveIcon(entitledTiers: Set<Int>) {
+        repositoryScope.launch {
+            val state = settingsManager.settingsFlow.first()
+            if (state.testBillingUnlocked) {
+                synchronized(stateLock) {
+                    isTestUnlocked = true
+                    _purchasedTiers.value = ALL_TIERS
+                }
+                return@launch
+            }
+            val currentIconTier = state.activeIconTier
+            if (currentIconTier > 0 && currentIconTier !in entitledTiers) {
+                settingsManager.updateActiveIconTier(0)
+                iconManager.setActiveTier(0)
+            }
+        }
     }
 
     private fun acknowledgePurchase(purchase: Purchase) {
@@ -133,19 +222,39 @@ class BillingRepository @Inject constructor(
 
     override fun onPurchasesUpdated(billingResult: BillingResult, purchases: List<Purchase>?) {
         if (billingResult.responseCode == BillingClient.BillingResponseCode.OK && purchases != null) {
-            processPurchases(purchases)
+            val newInapp = mutableSetOf<Int>()
+            val newSubs = mutableSetOf<Int>()
+            purchases.forEach { purchase ->
+                if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
+                    if (!purchase.isAcknowledged) {
+                        acknowledgePurchase(purchase)
+                    }
+                    purchase.products.forEach { productId ->
+                        val tier = extractTierFromProductId(productId) ?: return@forEach
+                        if (productId in SUBS_IDS) {
+                            newSubs.add(tier)
+                        } else {
+                            newInapp.add(tier)
+                        }
+                    }
+                }
+            }
+            synchronized(stateLock) {
+                activeInappTiers = activeInappTiers + newInapp
+                activeSubsTiers = activeSubsTiers + newSubs
+                _purchasedTiers.value = if (isTestUnlocked) ALL_TIERS else (activeInappTiers + activeSubsTiers)
+            }
         }
     }
 
     fun purchaseProduct(activity: Activity, productId: String) {
         val details = _productDetails.value[productId] ?: return
-        
+
         val productDetailsParamsList = listOf(
             BillingFlowParams.ProductDetailsParams.newBuilder()
                 .setProductDetails(details)
                 .apply {
                     if (details.productType == BillingClient.ProductType.SUBS) {
-                        // Assuming the first offer is the one we want
                         details.subscriptionOfferDetails?.firstOrNull()?.offerToken?.let {
                             setOfferToken(it)
                         }
@@ -162,6 +271,12 @@ class BillingRepository @Inject constructor(
     }
 
     fun debugUnlockAllTiers() {
-        _purchasedTiers.value = (1..6).toSet()
+        synchronized(stateLock) {
+            isTestUnlocked = true
+            _purchasedTiers.value = ALL_TIERS
+        }
+        repositoryScope.launch {
+            settingsManager.updateTestBillingUnlocked(true)
+        }
     }
 }

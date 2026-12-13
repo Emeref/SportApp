@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.first
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.File
 
 @HiltWorker
 class StravaSyncWorker @AssistedInject constructor(
@@ -53,12 +52,10 @@ class StravaSyncWorker @AssistedInject constructor(
             
             val exportData = exporter.generateExport(workout, points, laps)
             val extension = exporter.getExtension()
-            
-            val tempFile = File(context.cacheDir, "workout_${workoutId}.$extension")
-            tempFile.writeBytes(exportData)
+            val uploadFileName = "workout_${workoutId}.$extension"
 
             val requestFile = exportData.toRequestBody(exporter.getMimeType().toMediaTypeOrNull())
-            val body = MultipartBody.Part.createFormData("file", tempFile.name, requestFile)
+            val body = MultipartBody.Part.createFormData("file", uploadFileName, requestFile)
             val dataType = exporter.getExtension().toRequestBody("text/plain".toMediaTypeOrNull())
             val activityType = mapToBaseStravaType(workout.baseType).toRequestBody("text/plain".toMediaTypeOrNull())
             val name = workout.activityName.toRequestBody("text/plain".toMediaTypeOrNull())
@@ -91,8 +88,7 @@ class StravaSyncWorker @AssistedInject constructor(
                 )
                 syncMetadataDao.insert(metadata)
                 workoutDao.updateStravaExportStatus(workoutId, true)
-                
-                tempFile.delete()
+
                 return Result.success()
             } else {
                 val errorMsg = response.errorBody()?.string() ?: "Unknown error"

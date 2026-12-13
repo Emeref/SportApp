@@ -71,4 +71,9 @@ interface IWorkoutRepository {
 
     suspend fun updateHCSessionId(activityId: Long, hcSessionId: String)
     suspend fun isExportedToHC(activityId: Long): Boolean
+    suspend fun insertWorkoutWithPointsAndLaps(
+        workout: WorkoutEntity,
+        points: List<WorkoutPointEntity>,
+        laps: List<WorkoutLap>
+    ): Long
 }

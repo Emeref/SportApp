@@ -463,7 +463,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
 ### SEKCJA 1 (Priorytet P0 — Krytyczny): Bezpieczeństwo, Higiena Sekretów, Wersjonowanie i Czyszczenie Repozytorium
 *Cel sekcji: Natychmiastowe zamknięcie krytycznych luk bezpieczeństwa, naprawa kolizji `versionCode` oraz usunięcie martwych/śmieciowych plików. Po tej sekcji aplikacja jest czysta, bezpieczna i w pełni działająca.*
 
-- [ ] **Krok 1.1: Ukrycie wszystkich sekretów w `local.properties` / sekretach CI, wyłączenie logowania `BODY` w Release oraz naprawa wygasania subskrypcji Play Billing**
+- [x] **Krok 1.1: Ukrycie wszystkich sekretów w `local.properties` / sekretach CI, wyłączenie logowania `BODY` w Release oraz naprawa wygasania subskrypcji Play Billing**
   - **Warunek wstępny**: Zmergowana gałąź `filtry` do `master` i utworzona nowa gałąź robocza (spełnione po wykonaniu `FILTRY_MERGE_PLAN.md`).
   - **Rozwiązywane problemy**: `[SEC-01]`, `[SEC-02]`, `[SEC-03]`
   - **Zakres zmian**:
@@ -473,7 +473,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
     4. Dodać `BillingAndSecurityTest.kt` (wygasanie subskrypcji oraz działanie trybu `billing_test_unlock`).
   - **Weryfikacja (DoD)**: `./gradlew assembleDebug testDebugUnitTest`
 
-- [ ] **Krok 1.2: Utwardzenie `FileProvider`, sanityzacja nazw plików, OAuth CSRF `state`, szyfrowanie `StravaStorage` i reguły Auto Backup**
+- [x] **Krok 1.2: Utwardzenie `FileProvider`, sanityzacja nazw plików, OAuth CSRF `state`, szyfrowanie `StravaStorage` i reguły Auto Backup**
   - **Warunek wstępny**: Ukończony `Krok 1.1`.
   - **Rozwiązywane problemy**: `[SEC-04]`, `[SEC-05]`, `[SEC-06]`, `[SEC-07]`
   - **Zakres zmian**:
@@ -485,7 +485,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
     6. Rozszerzyć `BillingAndSecurityTest.kt` o testy sanityzacji ścieżek, limitów importu i walidacji OAuth `state`.
   - **Weryfikacja (DoD)**: `./gradlew assembleDebug testDebugUnitTest`
 
-- [ ] **Krok 1.3: Rozdzielenie schematu `versionCode` Mobile/Wear oraz usunięcie martwych i śmieciowych plików z repozytorium**
+- [x] **Krok 1.3: Rozdzielenie schematu `versionCode` Mobile/Wear oraz usunięcie martwych i śmieciowych plików z repozytorium**
   - **Warunek wstępny**: Ukończony `Krok 1.2`.
   - **Rozwiązywane problemy**: `[BUG-04]`, `[CLEAN-01]`
   - **Zakres zmian**:

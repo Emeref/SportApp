@@ -17,18 +17,30 @@ android {
         applicationId = "com.example.sportapp"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        val baseVersionCode = (project.findProperty("APP_BASE_VERSION_CODE") as? String)?.toIntOrNull() ?: 1
+        require(baseVersionCode in 1..9_999) { "APP_BASE_VERSION_CODE must be in 1..9999 to prevent versionCode collision with :wear" }
+        val appVersionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "1.0.0"
+        versionCode = 10_000 + baseVersionCode
+        versionName = appVersionName
 
         val localProperties = Properties()
         val localPropertiesFile = rootProject.file("local.properties")
         if (localPropertiesFile.exists()) {
-            localProperties.load(localPropertiesFile.inputStream())
+            localPropertiesFile.inputStream().use { localProperties.load(it) }
         }
-        manifestPlaceholders["MAPS_API_KEY"] = localProperties.getProperty("MAPS_API_KEY") ?: ""
-        
-        buildConfigField("String", "STRAVA_CLIENT_ID", "\"${localProperties.getProperty("clientId") ?: ""}\"")
-        buildConfigField("String", "STRAVA_CLIENT_SECRET", "\"${localProperties.getProperty("clientSecret") ?: ""}\"")
+        fun secretOrEnv(propKey: String, envKey: String): String {
+            return localProperties.getProperty(propKey)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: System.getenv(envKey)?.trim().orEmpty()
+        }
+
+        val mapsApiKey = secretOrEnv("MAPS_API_KEY", "MAPS_API_KEY")
+        val stravaClientId = secretOrEnv("clientId", "STRAVA_CLIENT_ID")
+        val stravaClientSecret = secretOrEnv("clientSecret", "STRAVA_CLIENT_SECRET")
+
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
+        manifestPlaceholders["ENABLE_STRAVA_DEEPLINK"] = "true"
+        buildConfigField("String", "STRAVA_CLIENT_ID", "\"${stravaClientId.replace("\"", "\\\"")}\"")
+        buildConfigField("String", "STRAVA_CLIENT_SECRET", "\"${stravaClientSecret.replace("\"", "\\\"")}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -117,7 +129,7 @@ dependencies {
     // WorkManager
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.hilt.work)
-    ksp("androidx.hilt:hilt-compiler:1.2.0")
+    ksp(libs.androidx.hilt.compiler)
 
     // Network
     implementation(libs.retrofit.core)

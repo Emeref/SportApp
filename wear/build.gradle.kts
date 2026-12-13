@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -16,16 +14,11 @@ android {
         applicationId = "com.example.sportapp"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
-        val localProperties = Properties()
-        val localPropertiesFile = rootProject.file("local.properties")
-        if (localPropertiesFile.exists()) {
-            localProperties.load(localPropertiesFile.inputStream())
-        }
-
-        // Definiowanie zmiennej dla Manifestu
-        manifestPlaceholders["MAPS_API_KEY"] = localProperties.getProperty("MAPS_API_KEY") ?: ""
+        val baseVersionCode = (project.findProperty("APP_BASE_VERSION_CODE") as? String)?.toIntOrNull() ?: 1
+        require(baseVersionCode in 1..9_999) { "APP_BASE_VERSION_CODE must be in 1..9999 to prevent versionCode collision with :mobile" }
+        val appVersionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "1.0.0"
+        versionCode = 20_000 + baseVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -93,10 +86,8 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.androidx.hilt.navigation.compose)
 
-    // Maps & Location
-    implementation(libs.play.services.maps)
+    // Location (GPS tracking on Wear; map rendering is mobile-only)
     implementation(libs.play.services.location)
-    implementation(libs.maps.compose)
 
     // Room
     implementation(libs.room.runtime)
@@ -104,7 +95,7 @@ dependencies {
     ksp(libs.room.compiler)
 
     testImplementation(libs.junit)
-    testImplementation("org.robolectric:robolectric:4.11.1")
+    testImplementation(libs.robolectric)
     testImplementation("androidx.test:core:1.5.0")
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockk)

@@ -417,15 +417,7 @@ class WorkoutRepository @Inject constructor(
             totalDescent = totalDescent,
             isSynced = false
         )
-        val workoutId = workoutDao.insertWorkout(workout)
-        
-        val pointsToSave = points.map { it.copy(workoutId = workoutId) }
-        workoutDao.insertPoints(pointsToSave)
-        
-        val lapsToSave = laps.map { it.copy(workoutId = workoutId) }
-        workoutDao.insertLaps(lapsToSave)
-        
-        workoutId
+        workoutDao.insertWorkoutWithPointsAndLaps(workout, points, laps)
     }
 
     override suspend fun updateHCSessionId(activityId: Long, hcSessionId: String) = withContext(Dispatchers.IO) {
@@ -515,5 +507,13 @@ class WorkoutRepository @Inject constructor(
             return (distanceMeters / durationSeconds.toDouble()) * 3.6
         }
         return null
+    }
+
+    override suspend fun insertWorkoutWithPointsAndLaps(
+        workout: WorkoutEntity,
+        points: List<WorkoutPointEntity>,
+        laps: List<WorkoutLap>
+    ): Long = withContext(Dispatchers.IO) {
+        workoutDao.insertWorkoutWithPointsAndLaps(workout, points, laps)
     }
 }

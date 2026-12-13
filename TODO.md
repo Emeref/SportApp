@@ -183,3 +183,4 @@ Co ma się dziać:
 ### ZREALIZOWANE PRIORYTETY
 - [x] **Najlepsze tempo na km (Best Split)** - Automatyczne wykrywanie najszybszego odcinka 1km w sesji.
 - [x] **Integracja z Health Connect / Strava** - Synchronizacja danych z ekosystemem Google i serwisem Strava.
+- [x] **Bezpieczeństwo P0, higiena sekretów i czyszczenie repozytorium (Sekcja 1 audytu)** - Usunięcie sekretów z kodu źródłowego, wyłączenie logowania `BODY` w Release, szyfrowanie AES-GCM `StravaStorage`, walidacja OAuth CSRF `state`, zawężenie `FileProvider` z sanityzacją nazw plików, limity i transakcyjność importu `.SAE`/`.GPX`, naprawa wygasania subskrypcji Play Billing, rozdzielenie `versionCode` (`10001`/`20001`) oraz usunięcie martwych plików i zależności Maps z `:wear`.

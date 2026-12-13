@@ -535,13 +535,23 @@ class MainActivity : ComponentActivity() {
     private fun handleStravaCallback(intent: Intent?) {
         val data: Uri? = intent?.data
         if (data != null && data.scheme == "sportapp" && data.host == "strava") {
+            intent.data = null
+            val clientId = BuildConfig.STRAVA_CLIENT_ID.trim()
+            val clientSecret = BuildConfig.STRAVA_CLIENT_SECRET.trim()
+            if (clientId.isBlank() || clientSecret.isBlank()) return
+
             val code = data.getQueryParameter("code")
-            if (code != null) {
+            val state = data.getQueryParameter("state")
+            if (!code.isNullOrBlank()) {
                 activityScope.launch {
                     try {
+                        if (!stravaStorage.consumePendingOAuthState(state)) {
+                            Log.w("StravaAuth", "Rejected OAuth callback due to invalid or expired state")
+                            return@launch
+                        }
                         val response = stravaAuthApi.exchangeToken(
-                            clientId = BuildConfig.STRAVA_CLIENT_ID,
-                            clientSecret = BuildConfig.STRAVA_CLIENT_SECRET,
+                            clientId = clientId,
+                            clientSecret = clientSecret,
                             code = code,
                             grantType = "authorization_code"
                         )
