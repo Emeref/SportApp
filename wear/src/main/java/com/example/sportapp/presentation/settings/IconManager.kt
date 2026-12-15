@@ -5,13 +5,16 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
 import com.example.sportapp.R
+import com.example.sportapp.config.StaticWearFeatureFlagProvider
+import com.example.sportapp.config.WearFeatureFlagProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class IconManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val featureFlagProvider: WearFeatureFlagProvider = StaticWearFeatureFlagProvider()
 ) {
     private val packageManager = context.packageManager
     private val packageName = context.packageName
@@ -26,8 +29,16 @@ class IconManager @Inject constructor(
         "$packageName.Tier6Alias"
     )
 
+    fun resolveEffectiveTier(requestedTier: Int): Int {
+        return if (featureFlagProvider.isSupportBillingEnabled) {
+            requestedTier.coerceIn(0, 6)
+        } else {
+            0
+        }
+    }
+
     fun getIconResourceForTier(tier: Int): Int {
-        return when (tier.coerceIn(0, 6)) {
+        return when (resolveEffectiveTier(tier)) {
             1 -> R.drawable.logo_apki_niebieskie
             2 -> R.drawable.logo_apki_zielone
             3 -> R.drawable.logo_apki_zolte
@@ -39,7 +50,7 @@ class IconManager @Inject constructor(
     }
 
     fun setActiveTier(tier: Int) {
-        val targetIndex = tier.coerceIn(0, 6)
+        val targetIndex = resolveEffectiveTier(tier)
         Log.d("IconManager", "Setting active tier to $tier (target index: $targetIndex)")
         
         aliases.forEachIndexed { index, aliasName ->
@@ -50,10 +61,17 @@ class IconManager @Inject constructor(
             }
             
             try {
-                val currentConfig = packageManager.getComponentEnabledSetting(ComponentName(context, aliasName))
-                if (currentConfig != state) {
+                val component = ComponentName(context, aliasName)
+                val currentConfig = packageManager.getComponentEnabledSetting(component)
+                val effectiveCurrentState = if (currentConfig == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) {
+                    if (index == 0) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                } else {
+                    currentConfig
+                }
+                if (effectiveCurrentState != state) {
                     packageManager.setComponentEnabledSetting(
-                        ComponentName(context, aliasName),
+                        component,
                         state,
                         PackageManager.DONT_KILL_APP
                     )

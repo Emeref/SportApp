@@ -19,6 +19,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.R
+import com.example.sportapp.config.LocalFeatureFlags
 import com.example.sportapp.healthconnect.ConflictResolutionPolicy
 import com.example.sportapp.presentation.getAppLogoRes
 
@@ -40,6 +41,7 @@ fun SettingsScreen(
     var state by remember { mutableStateOf(initialState) }
     val scrollState = rememberScrollState()
     val texts = LocalMobileTexts.current
+    val featureFlags = LocalFeatureFlags.current
 
     Scaffold(
         topBar = {
@@ -89,19 +91,25 @@ fun SettingsScreen(
             }
 
             // Sekcja Synchronizacja
-            SettingsSection(title = texts.SETTINGS_SYNC) {
-                SettingsRow(
-                    title = texts.SETTINGS_HC_TITLE,
-                    icon = Icons.Default.Sync,
-                    onClick = onNavigateToSync
-                )
-                
-                SettingsRow(
-                    title = texts.SETTINGS_STRAVA,
-                    subtitle = texts.SETTINGS_STRAVA_DESC,
-                    icon = Icons.Default.DirectionsRun,
-                    onClick = onNavigateToStrava
-                )
+            if (featureFlags.isHealthConnectEnabled || featureFlags.isStravaEnabled) {
+                SettingsSection(title = texts.SETTINGS_SYNC) {
+                    if (featureFlags.isHealthConnectEnabled) {
+                        SettingsRow(
+                            title = texts.SETTINGS_HC_TITLE,
+                            icon = Icons.Default.Sync,
+                            onClick = onNavigateToSync
+                        )
+                    }
+
+                    if (featureFlags.isStravaEnabled) {
+                        SettingsRow(
+                            title = texts.SETTINGS_STRAVA,
+                            subtitle = texts.SETTINGS_STRAVA_DESC,
+                            icon = Icons.Default.DirectionsRun,
+                            onClick = onNavigateToStrava
+                        )
+                    }
+                }
             }
 
             // Sekcja Aktywności
@@ -134,11 +142,13 @@ fun SettingsScreen(
                     onClick = onNavigateToWatchWidgetSelection
                 )
 
-                SettingsRow(
-                    title = texts.SUPPORT_TITLE,
-                    icon = Icons.Default.VolunteerActivism,
-                    onClick = onNavigateToSupport
-                )
+                if (featureFlags.isSupportBillingEnabled) {
+                    SettingsRow(
+                        title = texts.SUPPORT_TITLE,
+                        icon = Icons.Default.VolunteerActivism,
+                        onClick = onNavigateToSupport
+                    )
+                }
             }
             
             Spacer(modifier = Modifier.height(16.dp))

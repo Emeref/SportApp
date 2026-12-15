@@ -27,6 +27,7 @@ import androidx.compose.ui.window.Dialog
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.MobileTexts
 import com.example.sportapp.R
+import com.example.sportapp.config.LocalFeatureFlags
 import com.example.sportapp.data.model.getLocalizedActivityName
 import com.example.sportapp.presentation.definitions.getIconForName
 import com.example.sportapp.presentation.getAppLogoRes
@@ -45,6 +46,7 @@ fun HomeScreen(
     onSettingsClick: () -> Unit
 ) {
     val texts = LocalMobileTexts.current
+    val featureFlags = LocalFeatureFlags.current
     val stats by viewModel.stats.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
     val settings by viewModel.settings.collectAsState()
@@ -72,10 +74,12 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.navigationEvent.collect { event ->
-            if (event == "live_tracking") {
-                onNavigateToLiveTracking()
+    if (featureFlags.isLiveTrackingEnabled) {
+        LaunchedEffect(Unit) {
+            viewModel.navigationEvent.collect { event ->
+                if (event == "live_tracking") {
+                    onNavigateToLiveTracking()
+                }
             }
         }
     }
@@ -176,18 +180,20 @@ fun HomeScreen(
             )
         },
         floatingActionButton = {
-            if (activeWorkoutData == null) {
-                FloatingActionButton(onClick = { showActivitySelection = true }) {
-                    Icon(Icons.Default.Add, contentDescription = texts.HOME_START_LIVE)
+            if (featureFlags.isLiveTrackingEnabled) {
+                if (activeWorkoutData == null) {
+                    FloatingActionButton(onClick = { showActivitySelection = true }) {
+                        Icon(Icons.Default.Add, contentDescription = texts.HOME_START_LIVE)
+                    }
+                } else {
+                    ExtendedFloatingActionButton(
+                        onClick = onNavigateToLiveTracking,
+                        icon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
+                        text = { Text(texts.HOME_RESUME_TRACKING) },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 }
-            } else {
-                ExtendedFloatingActionButton(
-                    onClick = onNavigateToLiveTracking,
-                    icon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
-                    text = { Text(texts.HOME_RESUME_TRACKING) },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -201,7 +207,7 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             AnimatedVisibility(
-                visible = activeWorkoutData != null,
+                visible = featureFlags.isLiveTrackingEnabled && activeWorkoutData != null,
                 enter = expandIn(),
                 exit = shrinkOut()
             ) {

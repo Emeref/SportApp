@@ -21,6 +21,8 @@ import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.example.sportapp.LocalWearTexts
+import com.example.sportapp.config.LocalWearFeatureFlags
+import com.example.sportapp.config.WearFeatureFlagProvider
 import com.example.sportapp.presentation.menu.ChooseSportScreen
 import com.example.sportapp.presentation.menu.MainMenuScreen
 import com.example.sportapp.presentation.menu.StatisticsScreen
@@ -43,6 +45,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var iconManager: IconManager
+
+    @Inject
+    lateinit var featureFlagProvider: WearFeatureFlagProvider
 
     private val ambientCallback = object : AmbientLifecycleObserver.AmbientLifecycleCallback {
         override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
@@ -94,16 +99,16 @@ class MainActivity : ComponentActivity() {
             var currentLanguage by remember { mutableStateOf(AppLanguage.POLISH) }
             var activeIconTier by remember { mutableIntStateOf(-1) } // Start with -1 to trigger initial sync
 
-            LaunchedEffect(settingsState.activeIconTier) {
-                if (activeIconTier != settingsState.activeIconTier) {
+            LaunchedEffect(settingsState.activeIconTier, featureFlagProvider.isSupportBillingEnabled) {
+                val effectiveTier = iconManager.resolveEffectiveTier(settingsState.activeIconTier)
+                if (activeIconTier != effectiveTier) {
                     val isInitial = activeIconTier == -1
-                    activeIconTier = settingsState.activeIconTier
-                    
+                    activeIconTier = effectiveTier
+
                     // Update system-level icon settings
                     updateTaskDescription(activeIconTier)
-                    
+
                     if (!isInitial) {
-                        // If it's a change during runtime, we might want to be more aggressive
                         iconManager.setActiveTier(activeIconTier)
                     }
                 }
@@ -116,11 +121,12 @@ class MainActivity : ComponentActivity() {
                 currentLanguage = settingsState.language
             }
 
-            // Ensure correct alias on startup
+            // Ensure correct alias on startup (forcing DefaultAlias when support_billing is disabled)
             LaunchedEffect(Unit) {
                 val currentSettings = settingsManager.settingsFlow.first()
-                iconManager.setActiveTier(currentSettings.activeIconTier)
-                updateTaskDescription(currentSettings.activeIconTier)
+                val effectiveTier = iconManager.resolveEffectiveTier(currentSettings.activeIconTier)
+                iconManager.setActiveTier(effectiveTier)
+                updateTaskDescription(effectiveTier)
             }
 
             val targetWorkoutId by navigationIntentId.collectAsState()
@@ -160,7 +166,10 @@ class MainActivity : ComponentActivity() {
 
             var currentSummaryData by remember { mutableStateOf<Pair<String, List<Pair<String, String>>>?>(null) }
 
-            CompositionLocalProvider(LocalWearTexts provides currentLanguage.texts) {
+            CompositionLocalProvider(
+                LocalWearTexts provides currentLanguage.texts,
+                LocalWearFeatureFlags provides featureFlagProvider.flags
+            ) {
                 SportAppTheme {
                     val texts = LocalWearTexts.current
                     Scaffold(

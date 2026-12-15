@@ -3,6 +3,8 @@ package com.example.sportapp.data.billing
 import android.app.Activity
 import android.content.Context
 import com.android.billingclient.api.*
+import com.example.sportapp.config.FeatureFlagProvider
+import com.example.sportapp.config.StaticFeatureFlagProvider
 import com.example.sportapp.presentation.settings.IconManager
 import com.example.sportapp.presentation.settings.MobileSettingsManager
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,20 +26,23 @@ class BillingRepository internal constructor(
     private val settingsManager: MobileSettingsManager,
     private val iconManager: IconManager,
     autoConnect: Boolean,
-    ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val featureFlagProvider: FeatureFlagProvider = StaticFeatureFlagProvider()
 ) : PurchasesUpdatedListener, BillingClientStateListener {
 
     @Inject
     constructor(
         @ApplicationContext context: Context,
         settingsManager: MobileSettingsManager,
-        iconManager: IconManager
+        iconManager: IconManager,
+        featureFlagProvider: FeatureFlagProvider
     ) : this(
         context = context,
         settingsManager = settingsManager,
         iconManager = iconManager,
         autoConnect = true,
-        ioDispatcher = Dispatchers.IO
+        ioDispatcher = Dispatchers.IO,
+        featureFlagProvider = featureFlagProvider
     )
 
     private val repositoryScope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -77,22 +82,33 @@ class BillingRepository internal constructor(
         }
     }
 
+    private val isTestUnlockAllowed: Boolean
+        get() = featureFlagProvider.isSupportBillingEnabled && featureFlagProvider.isBillingTestUnlockEnabled
+
     init {
         repositoryScope.launch {
+            if (!featureFlagProvider.isSupportBillingEnabled) {
+                iconManager.setActiveTier(0)
+                if (settingsManager.settingsFlow.first().activeIconTier != 0) {
+                    settingsManager.updateActiveIconTier(0)
+                }
+                return@launch
+            }
             val persistedTestUnlock = settingsManager.settingsFlow.first().testBillingUnlocked
-            if (persistedTestUnlock) {
+            if (persistedTestUnlock && isTestUnlockAllowed) {
                 synchronized(stateLock) {
                     isTestUnlocked = true
                     _purchasedTiers.value = ALL_TIERS
                 }
             }
         }
-        if (autoConnect) {
+        if (autoConnect && featureFlagProvider.isSupportBillingEnabled) {
             startConnection()
         }
     }
 
     fun startConnection() {
+        if (!featureFlagProvider.isSupportBillingEnabled) return
         billingClient.startConnection(this)
     }
 
@@ -181,9 +197,10 @@ class BillingRepository internal constructor(
                     subsLoaded = true
                 }
             }
-            effectiveTiers = if (isTestUnlocked) ALL_TIERS else (activeInappTiers + activeSubsTiers)
+            val testUnlockedActive = isTestUnlocked && isTestUnlockAllowed
+            effectiveTiers = if (testUnlockedActive) ALL_TIERS else (activeInappTiers + activeSubsTiers)
             _purchasedTiers.value = effectiveTiers
-            shouldVerifyIcon = inappLoaded && subsLoaded && !isTestUnlocked
+            shouldVerifyIcon = inappLoaded && subsLoaded && !testUnlockedActive
         }
 
         if (shouldVerifyIcon) {
@@ -194,7 +211,7 @@ class BillingRepository internal constructor(
     private fun enforceEntitledActiveIcon(entitledTiers: Set<Int>) {
         repositoryScope.launch {
             val state = settingsManager.settingsFlow.first()
-            if (state.testBillingUnlocked) {
+            if (state.testBillingUnlocked && isTestUnlockAllowed) {
                 synchronized(stateLock) {
                     isTestUnlocked = true
                     _purchasedTiers.value = ALL_TIERS
@@ -271,6 +288,7 @@ class BillingRepository internal constructor(
     }
 
     fun debugUnlockAllTiers() {
+        if (!isTestUnlockAllowed) return
         synchronized(stateLock) {
             isTestUnlocked = true
             _purchasedTiers.value = ALL_TIERS

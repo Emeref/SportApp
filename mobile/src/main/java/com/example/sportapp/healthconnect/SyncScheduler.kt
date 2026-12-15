@@ -2,6 +2,8 @@ package com.example.sportapp.healthconnect
 
 import android.content.Context
 import androidx.work.*
+import com.example.sportapp.config.FeatureFlagProvider
+import com.example.sportapp.config.StaticFeatureFlagProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -9,9 +11,14 @@ import javax.inject.Singleton
 
 @Singleton
 class SyncScheduler @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val featureFlagProvider: FeatureFlagProvider = StaticFeatureFlagProvider()
 ) {
     fun schedulePeriodicSync() {
+        if (!featureFlagProvider.isHealthConnectEnabled) {
+            cancelSync()
+            return
+        }
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.UNMETERED)
             .setRequiresCharging(false)

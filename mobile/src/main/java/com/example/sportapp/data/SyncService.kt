@@ -9,6 +9,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkRequest
 import androidx.work.workDataOf
+import com.example.sportapp.config.AppFeatureFlags
+import com.example.sportapp.config.FeatureFlagProvider
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutDefinitionDao
 import com.example.sportapp.data.db.WorkoutEntity
@@ -45,6 +47,7 @@ class SyncService : WearableListenerService() {
     @Inject lateinit var syncStatusManager: SyncStatusManager
     @Inject lateinit var mobileSettingsManager: MobileSettingsManager
     @Inject lateinit var exerciseExportUseCase: ExerciseExportUseCase
+    @Inject lateinit var featureFlagProvider: FeatureFlagProvider
     
     private val gson = Gson()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -105,14 +108,12 @@ class SyncService : WearableListenerService() {
                          }
                      }
                 } else if (path == "/workout_data") {
+                    if (!featureFlagProvider.isLiveTrackingEnabled) return@forEach
                     val dataMapItem = DataMapItem.fromDataItem(event.dataItem)
                     val isFinishedOnWatch = dataMapItem.dataMap.getBoolean("isFinished", false)
                     if (isFinishedOnWatch) {
                         Log.d("SyncService", "Detected workout finished on watch via /workout_data in background, stopping LiveTrackingService")
-                        val intent = Intent(this, LiveTrackingService::class.java).apply {
-                            action = LiveTrackingService.ACTION_STOP
-                        }
-                        startService(intent)
+                        stopService(Intent(this, LiveTrackingService::class.java))
                     }
                 }
             }
@@ -176,12 +177,13 @@ class SyncService : WearableListenerService() {
                 
                 if (durationOk && distanceGpsOk) {
                     val settings = mobileSettingsManager.settingsFlow.first()
-                    
-                    if (settings.autoExportToHC) {
+                    val flags = featureFlagProvider.flags
+
+                    if (shouldAutoExportToHealthConnect(settings.autoExportToHC, flags)) {
                         exerciseExportUseCase.exportActivityToHC(localId)
                     }
-                    
-                    if (settings.autoExportToStrava) {
+
+                    if (shouldAutoExportToStrava(settings.autoExportToStrava, flags)) {
                         enqueueStravaSync(localId)
                     }
                 }
@@ -233,4 +235,12 @@ class SyncService : WearableListenerService() {
 
         WorkManager.getInstance(this).enqueue(syncRequest)
     }
+}
+
+internal fun shouldAutoExportToHealthConnect(autoExportSetting: Boolean, flags: AppFeatureFlags): Boolean {
+    return autoExportSetting && flags.isHealthConnectEnabled
+}
+
+internal fun shouldAutoExportToStrava(autoExportSetting: Boolean, flags: AppFeatureFlags): Boolean {
+    return autoExportSetting && flags.isStravaEnabled
 }

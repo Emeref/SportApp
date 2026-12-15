@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.sportapp.config.FeatureFlagProvider
+import com.example.sportapp.config.StaticFeatureFlagProvider
 import com.example.sportapp.data.IWorkoutRepository
 import com.example.sportapp.data.SyncStatusManager
 import com.example.sportapp.data.db.LiveLocationDao
@@ -29,7 +31,8 @@ class HomeViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: IWorkoutRepository,
     private val syncStatusManager: SyncStatusManager,
-    private val liveLocationDao: LiveLocationDao
+    private val liveLocationDao: LiveLocationDao,
+    private val featureFlagProvider: FeatureFlagProvider = StaticFeatureFlagProvider()
 ) : ViewModel(), MessageClient.OnMessageReceivedListener, DataClient.OnDataChangedListener {
     private val settingsManager = MobileSettingsManager(context)
     private val messageClient by lazy { Wearable.getMessageClient(context) }
@@ -89,49 +92,58 @@ class HomeViewModel @Inject constructor(
     private var activityTimeoutJob: Job? = null
 
     init {
-        try {
-            messageClient.addListener(this)
-            dataClient.addListener(this)
-            
-            // Check if there is existing data on startup
-            viewModelScope.launch {
-                try {
-                    val dataItems = dataClient.dataItems.await()
-                    dataItems.forEach { item ->
-                        if (item.uri.path == "/workout_data") {
-                            processWorkoutData(item)
+        if (featureFlagProvider.isLiveTrackingEnabled) {
+            try {
+                messageClient.addListener(this)
+                dataClient.addListener(this)
+
+                // Check if there is existing data on startup
+                viewModelScope.launch {
+                    try {
+                        val dataItems = dataClient.dataItems.await()
+                        try {
+                            dataItems.forEach { item ->
+                                if (item.uri.path == "/workout_data") {
+                                    processWorkoutData(item)
+                                }
+                            }
+                        } finally {
+                            dataItems.release()
+                        }
+                    } catch (e: Exception) {
+                        Log.e("HomeViewModel", "Error fetching initial data items", e)
+                    }
+                }
+
+                // Pętla timera lokalnego
+                viewModelScope.launch {
+                    while (true) {
+                        delay(1000)
+                        if (_activeWorkoutData.value != null && !_isPaused.value) {
+                            _currentDurationSeconds.value++
                         }
                     }
-                } catch (e: Exception) {
-                    Log.e("HomeViewModel", "Error fetching initial data items", e)
                 }
+            } catch (e: Exception) {
+                Log.e("HomeViewModel", "init: Error adding listeners", e)
             }
-
-            // Pętla timera lokalnego
-            viewModelScope.launch {
-                while (true) {
-                    delay(1000)
-                    if (_activeWorkoutData.value != null && !_isPaused.value) {
-                        _currentDurationSeconds.value++
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("HomeViewModel", "init: Error adding listeners", e)
         }
     }
 
     override fun onCleared() {
         super.onCleared()
-        try {
-            messageClient.removeListener(this)
-            dataClient.removeListener(this)
-        } catch (e: Exception) {
-            Log.e("HomeViewModel", "onCleared: Error removing listeners", e)
+        if (featureFlagProvider.isLiveTrackingEnabled) {
+            try {
+                messageClient.removeListener(this)
+                dataClient.removeListener(this)
+            } catch (e: Exception) {
+                Log.e("HomeViewModel", "onCleared: Error removing listeners", e)
+            }
         }
     }
 
     override fun onMessageReceived(event: MessageEvent) {
+        if (!featureFlagProvider.isLiveTrackingEnabled) return
         if (event.path == "/activity_started") {
             viewModelScope.launch {
                 liveLocationDao.clear() // Clear old data before starting new session
@@ -142,6 +154,7 @@ class HomeViewModel @Inject constructor(
 
     override fun onDataChanged(dataEvents: DataEventBuffer) {
         try {
+            if (!featureFlagProvider.isLiveTrackingEnabled) return
             dataEvents.forEach { event ->
                 if (event.type == DataEvent.TYPE_CHANGED && event.dataItem.uri.path == "/workout_data") {
                     processWorkoutData(event.dataItem)
@@ -255,6 +268,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun startActivityOnWatch(definition: WorkoutDefinition) {
+        if (!featureFlagProvider.isLiveTrackingEnabled) return
         viewModelScope.launch {
             try {
                 val nodes = nodeClient.connectedNodes.await()

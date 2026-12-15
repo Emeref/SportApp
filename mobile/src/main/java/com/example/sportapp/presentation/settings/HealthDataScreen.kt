@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.sportapp.LocalMobileTexts
+import com.example.sportapp.config.LocalFeatureFlags
 import androidx.hilt.navigation.compose.hiltViewModel
 import java.util.Locale
 
@@ -29,6 +30,7 @@ fun HealthDataScreen(
     viewModel: HealthDataViewModel = hiltViewModel()
 ) {
     val texts = LocalMobileTexts.current
+    val featureFlags = LocalFeatureFlags.current
     var data by remember(initialData) { mutableStateOf(initialData) }
 
     // Helper for formatting decimals without unnecessary .0
@@ -177,7 +179,7 @@ fun HealthDataScreen(
                     }
                 },
                 actions = {
-                    if (uiState.isAvailable) {
+                    if (featureFlags.isHealthConnectEnabled && uiState.isAvailable) {
                         IconButton(
                             onClick = {
                                 viewModel.onSyncClick { permissions ->
@@ -205,7 +207,7 @@ fun HealthDataScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            if (uiState.isAvailable) {
+            if (featureFlags.isHealthConnectEnabled && uiState.isAvailable) {
                 OutlinedButton(
                     onClick = {
                         viewModel.onSyncClick { permissions ->

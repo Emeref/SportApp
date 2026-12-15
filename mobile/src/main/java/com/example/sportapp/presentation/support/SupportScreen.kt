@@ -32,6 +32,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.R
+import com.example.sportapp.config.LocalFeatureFlags
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -40,6 +41,7 @@ fun SupportScreen(
     viewModel: SupportViewModel = hiltViewModel()
 ) {
     val texts = LocalMobileTexts.current
+    val featureFlags = LocalFeatureFlags.current
     val tiers by viewModel.uiState.collectAsStateWithLifecycle()
     val activity = LocalContext.current.findActivity()
 
@@ -51,7 +53,11 @@ fun SupportScreen(
                         text = texts.SUPPORT_TITLE,
                         modifier = Modifier.combinedClickable(
                             onClick = {},
-                            onLongClick = { viewModel.debugUnlockAll() }
+                            onLongClick = if (featureFlags.isBillingTestUnlockEnabled) {
+                                { viewModel.debugUnlockAll() }
+                            } else {
+                                null
+                            }
                         )
                     )
                 },

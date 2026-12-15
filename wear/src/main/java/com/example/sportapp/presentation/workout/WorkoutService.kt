@@ -18,6 +18,7 @@ import androidx.wear.ongoing.OngoingActivity
 import androidx.wear.ongoing.Status
 import com.example.sportapp.R
 import com.example.sportapp.TextsWearPL
+import com.example.sportapp.config.WearFeatureFlagProvider
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutDefinitionDao
 import com.example.sportapp.data.db.WorkoutEntity
@@ -60,6 +61,7 @@ class WorkoutService : Service(), SensorEventListener {
     @Inject lateinit var workoutDefinitionDao: WorkoutDefinitionDao
     @Inject lateinit var dataLayerManager: DataLayerManager
     @Inject lateinit var altitudeManager: AltitudeManager
+    @Inject lateinit var wearFeatureFlagProvider: WearFeatureFlagProvider
 
     private val binder = LocalBinder()
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -470,6 +472,7 @@ class WorkoutService : Service(), SensorEventListener {
     }
 
     private fun sendLiveData(lastPoint: WorkoutPointEntity?, isFinished: Boolean = false) {
+        if (!wearFeatureFlagProvider.isLiveTrackingEnabled) return
         serviceScope.launch {
             try {
                 val dataClient = Wearable.getDataClient(this@WorkoutService)

@@ -184,6 +184,7 @@
 
         <activity
             android:name=".healthconnect.PermissionsRationaleActivity"
+            android:enabled="${ENABLE_HEALTH_CONNECT}"
             android:exported="true">
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
@@ -195,6 +196,7 @@
 
         <activity-alias
             android:name="androidx.health.PermissionUsageActivity"
+            android:enabled="${ENABLE_HEALTH_CONNECT}"
             android:exported="true"
             android:targetActivity=".healthconnect.PermissionsRationaleActivity"
             android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
@@ -222,7 +224,7 @@
 
         <service
             android:name=".presentation.livetracking.LiveTrackingService"
-            android:enabled="true"
+            android:enabled="${ENABLE_LIVE_TRACKING}"
             android:exported="false"
             android:foregroundServiceType="location" />
 

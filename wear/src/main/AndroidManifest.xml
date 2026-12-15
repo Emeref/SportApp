@@ -39,6 +39,7 @@
             android:name=".presentation.workout.WorkoutService" />
 
         <service
+            android:enabled="${ENABLE_WEAR_TILES_COMPLICATIONS}"
             android:exported="true"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER"
             android:name=".complication.MainComplicationService">
@@ -55,6 +56,7 @@
 
         <service
             android:name=".presentation.tiles.WorkoutTileService"
+            android:enabled="${ENABLE_WEAR_TILES_COMPLICATIONS}"
             android:exported="true"
             android:label="Szybki trening"
             android:description="@string/app_name"

@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.example.sportapp.config.FeatureFlagProvider
 import com.example.sportapp.data.db.SyncMetadataDao
 import com.example.sportapp.data.db.SyncMetadataEntity
 import com.example.sportapp.data.db.WorkoutDao
@@ -28,10 +29,15 @@ class StravaSyncWorker @AssistedInject constructor(
     private val syncMetadataDao: SyncMetadataDao,
     private val stravaUploadApi: StravaUploadApi,
     private val stravaStorage: StravaStorage,
-    private val settingsManager: MobileSettingsManager
+    private val settingsManager: MobileSettingsManager,
+    private val featureFlagProvider: FeatureFlagProvider
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        if (!featureFlagProvider.isStravaEnabled) {
+            Log.d("StravaSyncWorker", "Strava feature flag is disabled; skipping sync work")
+            return Result.success()
+        }
         val workoutId = inputData.getLong(EXTRA_WORKOUT_ID, -1L)
         if (workoutId == -1L) return Result.failure()
 
@@ -44,7 +50,7 @@ class StravaSyncWorker @AssistedInject constructor(
             val laps = workoutDao.getLapsForWorkout(workoutId)
             
             val settings = settingsManager.settingsFlow.first()
-            val exporter = if (settings.defaultExportFormat == ExportFormat.FIT) {
+            val exporter = if (settings.defaultExportFormat == ExportFormat.FIT && featureFlagProvider.isExportFitEnabled) {
                 FitExporter()
             } else {
                 GpxExporter()

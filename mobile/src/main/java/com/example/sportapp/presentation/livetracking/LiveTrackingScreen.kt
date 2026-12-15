@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.sportapp.LocalMobileTexts
+import com.example.sportapp.config.LocalFeatureFlags
 import com.example.sportapp.presentation.settings.AppMapType
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
@@ -52,6 +53,7 @@ fun LiveTrackingScreen(
     onBack: () -> Unit
 ) {
     val texts = LocalMobileTexts.current
+    val featureFlags = LocalFeatureFlags.current
     val context = LocalContext.current
     val currentLocation by viewModel.currentLocation.collectAsState()
     val routePoints by viewModel.routePoints.collectAsState()
@@ -71,7 +73,8 @@ fun LiveTrackingScreen(
     var isFullScreenMap by remember { mutableStateOf(false) }
     var showMapTypeDialog by remember { mutableStateOf(false) }
 
-    val showMap = activeDefinition?.sensors?.find { it.sensorId == "map" }?.isRecording != false
+    val showMap = featureFlags.isMapsEnabled &&
+        (activeDefinition?.sensors?.find { it.sensorId == "map" }?.isRecording != false)
 
     // Keep Screen On
     val activity = context as? Activity

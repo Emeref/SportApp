@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -20,6 +22,32 @@ android {
         versionCode = 20_000 + baseVersionCode
         versionName = appVersionName
 
+        val featureProperties = Properties()
+        val featurePropertiesFile = rootProject.file("feature-flags.properties")
+        if (featurePropertiesFile.exists()) {
+            featurePropertiesFile.inputStream().use { featureProperties.load(it) }
+        }
+        val localProperties = Properties()
+        val localPropertiesFile = rootProject.file("local.properties")
+        if (localPropertiesFile.exists()) {
+            localPropertiesFile.inputStream().use { localProperties.load(it) }
+        }
+        fun featureFlag(key: String, defaultValue: Boolean): Boolean {
+            val raw = localProperties.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: featureProperties.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+            return raw?.toBooleanStrictOrNull() ?: defaultValue
+        }
+
+        val isSupportBillingEnabled = featureFlag("feature.support_billing.enabled", true)
+        val isLiveTrackingEnabled = featureFlag("feature.live_tracking.enabled", true)
+        val isWearTilesComplicationsEnabled = featureFlag("feature.wear_tiles_complications.enabled", true)
+
+        manifestPlaceholders["ENABLE_WEAR_TILES_COMPLICATIONS"] = isWearTilesComplicationsEnabled.toString()
+
+        buildConfigField("boolean", "FEATURE_SUPPORT_BILLING_ENABLED", isSupportBillingEnabled.toString())
+        buildConfigField("boolean", "FEATURE_LIVE_TRACKING_ENABLED", isLiveTrackingEnabled.toString())
+        buildConfigField("boolean", "FEATURE_WEAR_TILES_COMPLICATIONS_ENABLED", isWearTilesComplicationsEnabled.toString())
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -41,6 +69,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests {

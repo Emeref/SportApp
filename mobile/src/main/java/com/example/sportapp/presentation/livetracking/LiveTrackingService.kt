@@ -156,7 +156,12 @@ class LiveTrackingService : Service() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
+        locationCallback?.let {
+            fusedLocationClient.removeLocationUpdates(it)
+        }
+        locationCallback = null
+        isTracking = false
         serviceScope.cancel()
+        super.onDestroy()
     }
 }

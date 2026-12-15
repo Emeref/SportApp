@@ -498,7 +498,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
 ### SEKCJA 2 (Priorytet P0 — Krytyczny Biznesowo): System Feature Flag i Pełne Wygaszenie Strava API
 *Cel sekcji: Wprowadzenie pliku konfiguracyjnego `feature-flags.properties` oraz objęcie flagami Stravy i pozostałych modułów opcjonalnych. Po tej sekcji aplikacja działa z całkowicie ukrytą i wyłączoną Stravą (lub dowolną inną kombinacją flag).*
 
-- [ ] **Krok 2.1: Infrastruktura `feature-flags.properties` -> `BuildConfig` / `manifestPlaceholders` -> `FeatureFlagProvider` (Hilt & Compose)**
+- [x] **Krok 2.1: Infrastruktura `feature-flags.properties` -> `BuildConfig` / `manifestPlaceholders` -> `FeatureFlagProvider` (Hilt & Compose)**
   - **Warunek wstępny**: Ukończona `Sekcja 1`.
   - **Zakres zmian**:
     1. Utworzyć w katalogu głównym `feature-flags.properties` z `feature.strava.enabled=false` i pozostałymi flagami z Tabeli 3.3.
@@ -506,7 +506,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
     3. Dodać `AppFeatureFlags`, `FeatureFlagProvider`, `BuildConfigFeatureFlagProvider`, moduł Hilt `FeatureFlagModule` oraz `LocalFeatureFlags` w `MainActivity` (`mobile` i `wear`).
   - **Weryfikacja (DoD)**: `./gradlew assembleDebug testDebugUnitTest`
 
-- [ ] **Krok 2.2: Pełne wygaszenie Strava API pod flagą `feature.strava.enabled` (wszystkie 8 punktów styku) + testy `FeatureFlagGatingTest`**
+- [x] **Krok 2.2: Pełne wygaszenie Strava API pod flagą `feature.strava.enabled` (wszystkie 8 punktów styku) + testy `FeatureFlagGatingTest`**
   - **Warunek wstępny**: Ukończony `Krok 2.1`.
   - **Zakres zmian**:
     1. `SettingsScreen.kt`: warunkowe renderowanie wiersza `Strava` (oraz całej sekcji `SETTINGS_SYNC`, gdy `strava` i `health_connect` są `false`).
@@ -516,7 +516,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
     5. Zaktualizować istniejące testy `StravaSyncWorkerTest.kt` (przekazując `FakeFeatureFlagProvider(isStravaEnabled = true)`) i `ActivityDetailViewModelTest.kt` oraz dodać nowe `FeatureFlagGatingTest.kt` i `SettingsAndDetailFeatureFlagsUiTest.kt` weryfikujące oba stany flagi (`true` i `false`).
   - **Weryfikacja (DoD)**: `./gradlew assembleDebug testDebugUnitTest`
 
-- [ ] **Krok 2.3: Podpięcie wszystkich pozostałych 11 flag z Tabeli 3.3 (Health Connect, Support/Billing, Billing Test Unlock, Live Tracking, Mapy Mobile, Wear Tiles/Complications oraz 5 flag eksportu/edycji)**
+- [x] **Krok 2.3: Podpięcie wszystkich pozostałych 11 flag z Tabeli 3.3 (Health Connect, Support/Billing, Billing Test Unlock, Live Tracking, Mapy Mobile, Wear Tiles/Complications oraz 5 flag eksportu/edycji)**
   - **Warunek wstępny**: Ukończony `Krok 2.2`.
   - **Zakres zmian**:
     1. Owinąć punkty wejścia UI, nawigacji i workerów w `:mobile` (w tym `onLongClick` odblokowania testowego pod `feature.billing_test_unlock.enabled` oraz opcje eksportu `.FIT`/`.GPX`/`.SAE`, `Edytuj` i `Porównaj`) oraz `manifestPlaceholders` dla `WorkoutTileService` / `MainComplicationService` w `:wear` odpowiednimi flagami z `FeatureFlagProvider`.

@@ -13,6 +13,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkRequest
 import androidx.work.workDataOf
+import com.example.sportapp.config.FeatureFlagProvider
+import com.example.sportapp.config.StaticFeatureFlagProvider
 import com.example.sportapp.data.*
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutPointEntity
@@ -58,11 +60,15 @@ class ActivityDetailViewModel @Inject constructor(
     private val exerciseExportUseCase: ExerciseExportUseCase,
     private val exportImportManager: ExportImportManager,
     val healthConnectManager: HealthConnectManager,
-    savedStateHandle: SavedStateHandle
+    savedStateHandle: SavedStateHandle,
+    private val featureFlagProvider: FeatureFlagProvider = StaticFeatureFlagProvider()
 ) : ViewModel() {
-    val activityId: Long = (savedStateHandle.get<String>("activityId")?.toLongOrNull())
-        ?: (savedStateHandle.get<Long>("activityId"))
-        ?: -1L
+    val activityId: Long = when (val raw = savedStateHandle.get<Any>("activityId")) {
+        is Long -> raw
+        is Number -> raw.toLong()
+        is String -> raw.toLongOrNull() ?: -1L
+        else -> -1L
+    }
 
     private val settingsManager = ActivityDetailSettingsManager(context)
 
@@ -400,22 +406,24 @@ class ActivityDetailViewModel @Inject constructor(
         if (id == -1L || _isExporting.value) return
         viewModelScope.launch {
             _isExporting.value = true
-            
-            if (toHealthConnect) {
+
+            if (toHealthConnect && featureFlagProvider.isHealthConnectEnabled) {
                 val result = exerciseExportUseCase.exportActivityToHC(id)
                 _exportResult.value = result
             }
-            
-            if (toStrava) {
+
+            if (toStrava && featureFlagProvider.isStravaEnabled) {
                 enqueueStravaSync(id)
             }
-            
+
             _isExporting.value = false
         }
     }
 
     fun exportToFile(useSae: Boolean) {
         if (activityId == -1L) return
+        if (useSae && !featureFlagProvider.isExportSaeEnabled) return
+        if (!useSae && !featureFlagProvider.isExportGpxEnabled) return
         viewModelScope.launch {
             val texts = mobileSettings.value.language.texts
             _fileExportState.value = ExportState.Exporting(0f, texts.VM_EXPORT_INITIALIZING)
@@ -454,6 +462,8 @@ class ActivityDetailViewModel @Inject constructor(
 
     fun exportUriToFormat(uri: android.net.Uri, format: ExportFormat) {
         if (activityId == -1L) return
+        if (format == ExportFormat.FIT && !featureFlagProvider.isExportFitEnabled) return
+        if (format == ExportFormat.GPX && !featureFlagProvider.isExportGpxEnabled) return
         viewModelScope.launch {
             val texts = mobileSettings.value.language.texts
             _fileExportState.value = ExportState.Exporting(0f, texts.VM_EXPORT_INITIALIZING)
@@ -494,6 +504,7 @@ class ActivityDetailViewModel @Inject constructor(
     }
 
     private fun enqueueStravaSync(workoutId: Long) {
+        if (!featureFlagProvider.isStravaEnabled) return
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()

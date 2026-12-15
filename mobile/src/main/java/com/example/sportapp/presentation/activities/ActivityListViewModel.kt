@@ -6,6 +6,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.sportapp.MobileTexts
+import com.example.sportapp.config.FeatureFlagProvider
+import com.example.sportapp.config.StaticFeatureFlagProvider
 import com.example.sportapp.data.ExportImportManager
 import com.example.sportapp.data.GpxGenerator
 import com.example.sportapp.data.GpxImporter
@@ -126,7 +128,8 @@ class ActivityListViewModel @Inject constructor(
     private val gpxImporter: GpxImporter,
     private val settingsManager: MobileSettingsManager,
     private val exportImportManager: ExportImportManager,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val featureFlagProvider: FeatureFlagProvider = StaticFeatureFlagProvider()
 ) : ViewModel() {
 
     private val _activityTypes = MutableStateFlow<List<String>>(emptyList())
@@ -292,6 +295,8 @@ class ActivityListViewModel @Inject constructor(
     }
 
     fun exportSelected(useSae: Boolean = false) {
+        if (useSae && !featureFlagProvider.isExportSaeEnabled) return
+        if (!useSae && !featureFlagProvider.isExportGpxEnabled) return
         if (_selectedIds.value.isEmpty()) return
 
         viewModelScope.launch {
@@ -374,6 +379,7 @@ class ActivityListViewModel @Inject constructor(
     }
 
     fun importGpx(uri: Uri, definition: WorkoutDefinition) {
+        if (!featureFlagProvider.isExportGpxEnabled) return
         viewModelScope.launch {
             _importState.value = ImportState.Loading
             val texts = getTexts()
@@ -405,6 +411,7 @@ class ActivityListViewModel @Inject constructor(
     }
 
     fun importSae(uri: Uri) {
+        if (!featureFlagProvider.isExportSaeEnabled) return
         viewModelScope.launch {
             _importState.value = ImportState.Loading
             val texts = getTexts()

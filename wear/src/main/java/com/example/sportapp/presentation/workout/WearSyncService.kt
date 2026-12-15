@@ -2,6 +2,7 @@ package com.example.sportapp.presentation.workout
 
 import android.content.Intent
 import android.util.Log
+import com.example.sportapp.config.WearFeatureFlagProvider
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutDefinitionDao
 import com.example.sportapp.data.model.WorkoutDefinition
@@ -47,6 +48,9 @@ class WearSyncService : WearableListenerService() {
     @Inject
     lateinit var iconManager: IconManager
 
+    @Inject
+    lateinit var wearFeatureFlagProvider: WearFeatureFlagProvider
+
     private val gson = Gson()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -90,6 +94,7 @@ class WearSyncService : WearableListenerService() {
                 }
             }
             "/start_activity" -> {
+                if (!wearFeatureFlagProvider.isLiveTrackingEnabled) return
                 val definitionId = String(messageEvent.data).toLongOrNull() ?: return
                 Log.d("WearSyncService", "Start activity request received: $definitionId")
                 
