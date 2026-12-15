@@ -172,4 +172,6 @@ object TextsWearEN : WearTexts {
     override val STATS_WIDGET_MAX_CALORIES = "Max calories burned"
     override val STATS_WIDGET_MAX_AVG_CADENCE = "Max avg cadence"
     override val STATS_WIDGET_MAX_AVG_SPEED = "Max avg speed"
+    override val RECOVERY_PAUSED_TITLE = "Paused workout"
+    override val RECOVERY_PAUSED_SUBTITLE = "Resume or finish and save?"
 }

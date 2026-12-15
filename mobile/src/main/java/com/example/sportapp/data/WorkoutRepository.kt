@@ -51,21 +51,22 @@ class WorkoutRepository @Inject constructor(
     override suspend fun deleteWorkout(workout: WorkoutEntity) = withContext(Dispatchers.IO) {
         val workoutId = workout.id
         val startTime = workout.startTime
-        
+        val activityName = workout.activityName
+
         // Usuwamy wszystko w jednej transakcji, aby uniknąć niespójności
         workoutDao.deleteWorkoutWithAllData(workout)
-        
-        // Synchronizacja usuwania z zegarkiem
-        syncDeletionWithWatch(workoutId, startTime)
+
+        // Synchronizacja usuwania z zegarkiem po kluczu naturalnym (startTime, activityName)
+        syncDeletionWithWatch(workoutId, startTime, activityName)
     }
 
-    private suspend fun syncDeletionWithWatch(workoutId: Long, startTime: Long) {
+    private suspend fun syncDeletionWithWatch(workoutId: Long, startTime: Long, activityName: String) {
         try {
-            val nodes = Wearable.getNodeClient(context).connectedNodes.await()
-            Log.d("WorkoutRepository", "Syncing deletion of ID: $workoutId, StartTime: $startTime to ${nodes.size} nodes")
-            
-            val payload = "$workoutId:$startTime".toByteArray(Charsets.UTF_8)
-            
+            val nodes = WearNodeResolver.resolveReachableWatchNodes(context)
+            Log.d("WorkoutRepository", "Syncing deletion of '$activityName' (StartTime: $startTime) to ${nodes.size} nodes")
+
+            val payload = "$workoutId|$startTime|$activityName".toByteArray(Charsets.UTF_8)
+
             nodes.forEach { node ->
                 val requestId = Wearable.getMessageClient(context).sendMessage(node.id, "/delete_workout", payload).await()
                 Log.d("WorkoutRepository", "Sent delete message to ${node.displayName} (Request ID: $requestId)")
@@ -76,11 +77,12 @@ class WorkoutRepository @Inject constructor(
             val request = PutDataMapRequest.create("/deleted_workouts/$workoutId").apply {
                 dataMap.putLong("workoutId", workoutId)
                 dataMap.putLong("startTime", startTime)
+                dataMap.putString("activityName", activityName)
                 dataMap.putLong("timestamp", System.currentTimeMillis())
             }.asPutDataRequest().setUrgent()
-            
+
             dataClient.putDataItem(request).await()
-            
+
             Log.d("WorkoutRepository", "Synced deletion entry in DataLayer for workout $workoutId")
         } catch (e: Exception) {
             Log.e("WorkoutRepository", "Failed to sync deletion with watch", e)

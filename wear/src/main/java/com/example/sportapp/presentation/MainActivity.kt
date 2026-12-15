@@ -11,12 +11,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import androidx.wear.ambient.AmbientLifecycleObserver
+import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.*
+import androidx.wear.compose.material.dialog.Dialog
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
@@ -30,7 +41,11 @@ import com.example.sportapp.presentation.menu.WorkoutReadyScreen
 import com.example.sportapp.presentation.settings.*
 import com.example.sportapp.presentation.theme.SportAppTheme
 import com.example.sportapp.presentation.workout.DynamicWorkoutScreen
+import com.example.sportapp.presentation.workout.OrphanedWorkoutRecoveryManager
+import com.example.sportapp.presentation.workout.RecoveryOutcome
+import com.example.sportapp.presentation.workout.WorkoutService
 import com.example.sportapp.presentation.workout.WorkoutSummaryScreen
+import com.google.gson.Gson
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -48,6 +63,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var featureFlagProvider: WearFeatureFlagProvider
+
+    @Inject
+    lateinit var orphanedWorkoutRecoveryManager: OrphanedWorkoutRecoveryManager
 
     private val ambientCallback = object : AmbientLifecycleObserver.AmbientLifecycleCallback {
         override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
@@ -165,6 +183,24 @@ class MainActivity : ComponentActivity() {
             }
 
             var currentSummaryData by remember { mutableStateOf<Pair<String, List<Pair<String, String>>>?>(null) }
+            var resumablePausedSession by remember { mutableStateOf<RecoveryOutcome.PausedSessionResumable?>(null) }
+
+            // Check for in-memory running workout or orphaned session after battery death / process restart
+            LaunchedEffect(Unit) {
+                if (WorkoutService.isSessionInMemory()) {
+                    val activeDefId = WorkoutService.currentInMemoryDefinitionId()
+                    if (activeDefId >= 0L) {
+                        navigationIntentId.value = activeDefId
+                    }
+                } else {
+                    when (val outcome = orphanedWorkoutRecoveryManager.inspectAndRecover()) {
+                        is RecoveryOutcome.PausedSessionResumable -> {
+                            resumablePausedSession = outcome
+                        }
+                        else -> Unit
+                    }
+                }
+            }
 
             CompositionLocalProvider(
                 LocalWearTexts provides currentLanguage.texts,
@@ -172,6 +208,76 @@ class MainActivity : ComponentActivity() {
             ) {
                 SportAppTheme {
                     val texts = LocalWearTexts.current
+
+                    val recoveryListState = rememberScalingLazyListState()
+                    Dialog(
+                        showDialog = resumablePausedSession != null,
+                        onDismissRequest = { resumablePausedSession = null },
+                        scrollState = recoveryListState
+                    ) {
+                        val paused = resumablePausedSession
+                        if (paused != null) {
+                            ScalingLazyColumn(
+                                state = recoveryListState,
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                item {
+                                    Text(
+                                        text = texts.RECOVERY_PAUSED_TITLE,
+                                        style = MaterialTheme.typography.title3,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                item {
+                                    Text(
+                                        text = texts.RECOVERY_PAUSED_SUBTITLE,
+                                        style = MaterialTheme.typography.caption2,
+                                        color = Color.LightGray,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                item {
+                                    Chip(
+                                        onClick = {
+                                            val resumeIntent = Intent(this@MainActivity, WorkoutService::class.java).apply {
+                                                action = WorkoutService.ACTION_RESUME_RECOVERED
+                                                putExtra(WorkoutService.EXTRA_RECOVERED_WORKOUT_ID, paused.workoutId)
+                                                putExtra(WorkoutService.EXTRA_DEFINITION_ID, paused.definitionId)
+                                                putExtra(WorkoutService.EXTRA_HEALTH_DATA_JSON, Gson().toJson(healthData))
+                                            }
+                                            startForegroundService(resumeIntent)
+                                            resumablePausedSession = null
+                                            if (paused.definitionId >= 0L) {
+                                                navController.navigate("dynamic_workout/${paused.definitionId}") {
+                                                    popUpTo("main_menu") { inclusive = false }
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        },
+                                        label = { Text(texts.WORKOUT_RESUME) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                item {
+                                    Chip(
+                                        onClick = {
+                                            val workoutIdToFinalize = paused.workoutId
+                                            resumablePausedSession = null
+                                            scope.launch {
+                                                orphanedWorkoutRecoveryManager.finalizePausedSession(workoutIdToFinalize)
+                                            }
+                                        },
+                                        label = { Text(texts.WORKOUT_FINISH) },
+                                        colors = ChipDefaults.secondaryChipColors(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Scaffold(
                         timeText = { 
                             if (selectedClockColor != null && !isAmbient) {

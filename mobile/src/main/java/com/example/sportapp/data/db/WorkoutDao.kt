@@ -137,4 +137,58 @@ interface WorkoutDao {
         }
         return workoutId
     }
+
+    @Query("SELECT * FROM workouts WHERE startTime = :startTime AND activityName = :activityName LIMIT 1")
+    suspend fun getWorkoutByStartTimeAndName(startTime: Long, activityName: String): WorkoutEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertWorkoutAbortOnConflict(workout: WorkoutEntity): Long
+
+    @Transaction
+    suspend fun upsertSyncedWorkoutPreservingRelations(
+        incoming: WorkoutEntity,
+        points: List<WorkoutPointEntity>,
+        generatedLapsProvider: (Long, List<WorkoutPointEntity>) -> List<WorkoutLap>?
+    ): Long {
+        val existing = getWorkoutByStartTimeAndName(incoming.startTime, incoming.activityName)
+        return if (existing != null) {
+            val localId = existing.id
+            val merged = incoming.copy(
+                id = localId,
+                autoLapDistance = incoming.autoLapDistance ?: existing.autoLapDistance,
+                hcSessionId = existing.hcSessionId ?: incoming.hcSessionId,
+                isExportedToStrava = existing.isExportedToStrava || incoming.isExportedToStrava,
+                isSynced = true
+            )
+            // Pure SQL UPDATE avoids ON DELETE CASCADE on workout_laps
+            updateWorkout(merged)
+            deletePointsForWorkout(localId)
+            val mappedPoints = points.map { it.copy(id = 0, workoutId = localId) }
+            if (mappedPoints.isNotEmpty()) {
+                insertPoints(mappedPoints)
+            }
+            val generatedLaps = generatedLapsProvider(localId, mappedPoints)
+            if (generatedLaps != null) {
+                updateLapsForWorkout(localId, generatedLaps)
+            }
+            localId
+        } else {
+            val canKeepWearId = incoming.id > 0L && !existsById(incoming.id)
+            val toInsert = if (canKeepWearId) {
+                incoming.copy(isSynced = true)
+            } else {
+                incoming.copy(id = 0L, isSynced = true)
+            }
+            val localId = insertWorkoutAbortOnConflict(toInsert)
+            val mappedPoints = points.map { it.copy(id = 0, workoutId = localId) }
+            if (mappedPoints.isNotEmpty()) {
+                insertPoints(mappedPoints)
+            }
+            val generatedLaps = generatedLapsProvider(localId, mappedPoints)
+            if (!generatedLaps.isNullOrEmpty()) {
+                insertLaps(generatedLaps)
+            }
+            localId
+        }
+    }
 }

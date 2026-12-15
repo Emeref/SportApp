@@ -172,4 +172,6 @@ object TextsWearDE : WearTexts {
     override val STATS_WIDGET_MAX_CALORIES = "Maximaler Kalorienverbrauch"
     override val STATS_WIDGET_MAX_AVG_CADENCE = "Höchste durchschn. Trittfrequenz"
     override val STATS_WIDGET_MAX_AVG_SPEED = "Höchste durchschn. Geschw."
+    override val RECOVERY_PAUSED_TITLE = "Pausiertes Training"
+    override val RECOVERY_PAUSED_SUBTITLE = "Fortsetzen oder beenden und speichern?"
 }

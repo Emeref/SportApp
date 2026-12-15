@@ -38,6 +38,7 @@ class LiveTrackingService : Service() {
         private const val CHANNEL_ID = "live_tracking_channel"
         const val ACTION_START = "ACTION_START"
         const val ACTION_STOP = "ACTION_STOP"
+        const val EXTRA_SESSION_START_TIME = "EXTRA_SESSION_START_TIME"
     }
 
     inner class LocalBinder : Binder() {
@@ -66,6 +67,17 @@ class LiveTrackingService : Service() {
         if (intent?.action == ACTION_STOP) {
             stopTracking()
         } else {
+            val sessionStartTime = intent?.getLongExtra(EXTRA_SESSION_START_TIME, 0L) ?: 0L
+            val cleanupCutoff = when {
+                sessionStartTime > 0L -> sessionStartTime
+                !isTracking && intent?.action == ACTION_START -> System.currentTimeMillis()
+                else -> 0L
+            }
+            if (cleanupCutoff > 0L) {
+                serviceScope.launch {
+                    liveLocationDao.deletePointsBefore(cleanupCutoff)
+                }
+            }
             startTrackingInternal()
         }
         return START_STICKY

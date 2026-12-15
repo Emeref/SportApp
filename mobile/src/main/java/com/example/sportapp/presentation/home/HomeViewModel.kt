@@ -8,6 +8,7 @@ import com.example.sportapp.config.FeatureFlagProvider
 import com.example.sportapp.config.StaticFeatureFlagProvider
 import com.example.sportapp.data.IWorkoutRepository
 import com.example.sportapp.data.SyncStatusManager
+import com.example.sportapp.data.WearNodeResolver
 import com.example.sportapp.data.db.LiveLocationDao
 import com.example.sportapp.data.model.WorkoutDefinition
 import com.example.sportapp.data.model.WorkoutSensor
@@ -36,7 +37,6 @@ class HomeViewModel @Inject constructor(
 ) : ViewModel(), MessageClient.OnMessageReceivedListener, DataClient.OnDataChangedListener {
     private val settingsManager = MobileSettingsManager(context)
     private val messageClient by lazy { Wearable.getMessageClient(context) }
-    private val nodeClient by lazy { Wearable.getNodeClient(context) }
     private val dataClient by lazy { Wearable.getDataClient(context) }
 
     private val _settings = settingsManager.settingsFlow.stateIn(
@@ -248,7 +248,7 @@ class HomeViewModel @Inject constructor(
         Log.d("HomeViewModel", "triggerSync: Starting sync request...")
         viewModelScope.launch {
             try {
-                val nodes = nodeClient.connectedNodes.await()
+                val nodes = WearNodeResolver.resolveReachableWatchNodes(context)
                 if (nodes.isNotEmpty()) {
                     nodes.forEach { node ->
                         messageClient.sendMessage(node.id, "/request_sync", byteArrayOf()).await()
@@ -271,7 +271,7 @@ class HomeViewModel @Inject constructor(
         if (!featureFlagProvider.isLiveTrackingEnabled) return
         viewModelScope.launch {
             try {
-                val nodes = nodeClient.connectedNodes.await()
+                val nodes = WearNodeResolver.resolveReachableWatchNodes(context)
                 if (nodes.isNotEmpty()) {
                     nodes.forEach { node ->
                         messageClient.sendMessage(node.id, "/start_activity", definition.id.toString().toByteArray()).await()

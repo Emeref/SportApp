@@ -171,6 +171,8 @@ interface WearTexts {
     val COMP_SUNDAY: String
 
     val TILE_HELLO: String
+    val RECOVERY_PAUSED_TITLE: String
+    val RECOVERY_PAUSED_SUBTITLE: String
 }
 
 val LocalWearTexts = staticCompositionLocalOf<WearTexts> {

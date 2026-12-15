@@ -53,20 +53,33 @@ interface WorkoutDao {
         deleteWorkoutById(id)
     }
 
+    @Query("SELECT * FROM workouts WHERE isFinished = 0 ORDER BY startTime ASC")
+    suspend fun getUnfinishedWorkouts(): List<WorkoutEntity>
+
+    @Query("UPDATE workouts SET isSynced = 1 WHERE startTime = :startTime AND activityName = :activityName")
+    suspend fun markAsSyncedByStartTimeAndName(startTime: Long, activityName: String)
+
+    @Query("SELECT * FROM workouts WHERE startTime = :startTime AND activityName = :activityName")
+    suspend fun getWorkoutsByStartTimeAndName(startTime: Long, activityName: String): List<WorkoutEntity>
+
+    @Query("SELECT * FROM workouts WHERE startTime = :startTime")
+    suspend fun getWorkoutsByStartTime(startTime: Long): List<WorkoutEntity>
+
     @Transaction
-    suspend fun updateWorkoutId(oldId: Long, newId: Long) {
-        val workout = getWorkoutById(oldId) ?: return
-        val points = getPointsForWorkout(oldId)
-        
-        // Delete old
-        deletePointsForWorkout(oldId)
-        deleteWorkoutById(oldId)
-        
-        // Insert new with new ID
-        val updatedWorkout = workout.copy(id = newId, isSynced = true)
-        insertWorkout(updatedWorkout)
-        
-        val updatedPoints = points.map { it.copy(id = 0, workoutId = newId) }
-        insertPoints(updatedPoints)
+    suspend fun deleteWorkoutsMatchingRemote(
+        workoutId: Long,
+        startTime: Long,
+        activityName: String?
+    ): Int {
+        val matches = when {
+            startTime > 0L && !activityName.isNullOrBlank() -> getWorkoutsByStartTimeAndName(startTime, activityName)
+            startTime > 0L -> getWorkoutsByStartTime(startTime)
+            workoutId > 0L -> listOfNotNull(getWorkoutById(workoutId))
+            else -> emptyList()
+        }
+        matches.forEach { match ->
+            deleteWorkoutWithPoints(match.id)
+        }
+        return matches.size
     }
 }

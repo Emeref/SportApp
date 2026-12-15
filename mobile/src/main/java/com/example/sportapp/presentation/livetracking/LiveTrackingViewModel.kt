@@ -175,9 +175,12 @@ class LiveTrackingViewModel @Inject constructor(
         }
     }
 
-    private fun startTrackingService() {
+    private fun startTrackingService(sessionStartTime: Long = _sessionStartTime.value) {
         val intent = Intent(context, LiveTrackingService::class.java).apply {
             action = LiveTrackingService.ACTION_START
+            if (sessionStartTime > 0L) {
+                putExtra(LiveTrackingService.EXTRA_SESSION_START_TIME, sessionStartTime)
+            }
         }
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             context.startForegroundService(intent)
@@ -187,10 +190,7 @@ class LiveTrackingViewModel @Inject constructor(
     }
 
     private fun stopTrackingService() {
-        val intent = Intent(context, LiveTrackingService::class.java).apply {
-            action = LiveTrackingService.ACTION_STOP
-        }
-        context.startService(intent)
+        context.stopService(Intent(context, LiveTrackingService::class.java))
     }
 
     fun setActiveDefinition(definitionId: Long) {
@@ -241,7 +241,7 @@ class LiveTrackingViewModel @Inject constructor(
                 _sessionStartTime.value = startTime
                 _isFinished.value = false // Resetujemy stan zakończenia dla nowej sesji
                 Log.d("LiveTrackingVM", "New session started, starting foreground service")
-                startTrackingService()
+                startTrackingService(startTime)
             }
         }
 

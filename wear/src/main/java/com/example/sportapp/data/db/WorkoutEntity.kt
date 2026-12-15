@@ -1,10 +1,18 @@
 package com.example.sportapp.data.db
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.ColumnInfo
 
-@Entity(tableName = "workouts")
+@Entity(
+    tableName = "workouts",
+    indices = [
+        Index(value = ["startTime"]),
+        Index(value = ["activityName"]),
+        Index(value = ["isSynced", "isFinished"])
+    ]
+)
 data class WorkoutEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val activityName: String,
@@ -47,7 +55,12 @@ data class WorkoutEntity(
     val destinationLongitude: Double? = null
 )
 
-@Entity(tableName = "workout_points")
+@Entity(
+    tableName = "workout_points",
+    indices = [
+        Index(value = ["workoutId"])
+    ]
+)
 data class WorkoutPointEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val workoutId: Long,

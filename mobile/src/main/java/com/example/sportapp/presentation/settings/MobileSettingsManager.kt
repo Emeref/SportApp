@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.sportapp.data.WearNodeResolver
 import com.example.sportapp.healthconnect.ConflictResolutionPolicy
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
@@ -25,7 +26,6 @@ class MobileSettingsManager @Inject constructor(@ApplicationContext private val 
     private val gson = Gson()
     private val dataClient by lazy { Wearable.getDataClient(context) }
     private val messageClient by lazy { Wearable.getMessageClient(context) }
-    private val nodeClient by lazy { Wearable.getNodeClient(context) }
 
     companion object {
         private val WIDGETS_JSON = stringPreferencesKey("widgets_json")
@@ -192,7 +192,7 @@ class MobileSettingsManager @Inject constructor(@ApplicationContext private val 
 
     private suspend fun requestFullSyncFromWatch() {
         try {
-            val nodes = nodeClient.connectedNodes.await()
+            val nodes = WearNodeResolver.resolveReachableWatchNodes(context)
             nodes.forEach { node ->
                 messageClient.sendMessage(node.id, "/request_sync", byteArrayOf()).await()
             }

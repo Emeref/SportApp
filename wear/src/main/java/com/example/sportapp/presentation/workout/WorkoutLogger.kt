@@ -164,4 +164,21 @@ class WorkoutLogger(
             "maxBpm" to if (heartRates.isNotEmpty()) heartRates.maxOrNull()?.toInt() else null
         )
     }
+
+    fun seedFromExistingPoints(points: List<WorkoutPointEntity>) {
+        if (points.isEmpty()) return
+        points.forEach { pt ->
+            pt.bpm?.let { if (it > 0) heartRates.add(it.toFloat()) }
+            pt.calorieMin?.let { maxCalorieMin = max(maxCalorieMin, it) }
+        }
+        val lastWithAscent = points.lastOrNull { it.totalAscent != null }?.totalAscent
+        val lastWithDescent = points.lastOrNull { it.totalDescent != null }?.totalDescent
+        val lastAltitude = points.lastOrNull { it.altitude != null }?.altitude
+        if (lastWithAscent != null) totalAscent = lastWithAscent
+        if (lastWithDescent != null) totalDescent = lastWithDescent
+        if (lastAltitude != null) {
+            lastAscentRef = lastAltitude
+            lastDescentRef = lastAltitude
+        }
+    }
 }

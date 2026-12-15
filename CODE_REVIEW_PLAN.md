@@ -529,7 +529,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
 ### SEKCJA 3 (Priorytet P0/P1 — Niezawodność Danych): Migracje i Indeksy Room, Odporność na Koniec Baterii oraz Protokół Synchronizacji Offline z ACK
 *Cel sekcji: Gwarancja zerowej utraty treningów przy rozładowaniu baterii lub braku łączności Bluetooth oraz ciągłości migracji bazy danych. Po tej sekcji aplikacja jest w pełni odporna na awarie zasilania i rozłączenia.*
 
-- [ ] **Krok 3.1: Dodanie indeksów wydajnościowych SQLite (`@Index`) w bazie Room z prostą migracją zachowującą lokalne dane**
+- [x] **Krok 3.1: Dodanie indeksów wydajnościowych SQLite (`@Index`) w bazie Room z prostą migracją zachowującą lokalne dane**
   - **Warunek wstępny**: Ukończona `Sekcja 2`.
   - **Rozwiązywane problemy**: `[PERF-01]`, `[BUG-03]`
   - **Zakres zmian**:
@@ -537,7 +537,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
     2. Dodać lekki test `DatabaseIndexMigrationTest.kt` weryfikujący zachowanie danych po dodaniu indeksów.
   - **Weryfikacja (DoD)**: `./gradlew assembleDebug testDebugUnitTest`
 
-- [ ] **Krok 3.2: Odporność na koniec baterii i śmierć procesu (checkpoint co 15 s, poprawka `batteryReceiver` i `OrphanedWorkoutRecoveryManager`)**
+- [x] **Krok 3.2: Odporność na koniec baterii i śmierć procesu (checkpoint co 15 s, poprawka `batteryReceiver` i `OrphanedWorkoutRecoveryManager`)**
   - **Warunek wstępny**: Ukończony `Krok 3.1`.
   - **Rozwiązywane problemy**: `[BUG-01]` (Założenie biznesowe **B7**)
   - **Zakres zmian**:
@@ -547,7 +547,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
     4. Dodać `OrphanedWorkoutRecoveryTest.kt`.
   - **Weryfikacja (DoD)**: `./gradlew assembleDebug testDebugUnitTest`
 
-- [ ] **Krok 3.3: Niezawodna synchronizacja Watch <-> Phone z potwierdzeniem ACK, strumieniowym JSON, brakiem kolizji ID, sprzątaniem `DataClient` i zachowaniem okrążeń `workout_laps`**
+- [x] **Krok 3.3: Niezawodna synchronizacja Watch <-> Phone z potwierdzeniem ACK, strumieniowym JSON, brakiem kolizji ID, sprzątaniem `DataClient` i zachowaniem okrążeń `workout_laps`**
   - **Warunek wstępny**: Ukończony `Krok 3.2`.
   - **Rozwiązywane problemy**: `[BUG-02]` (Założenie biznesowe **B4**, **B5**)
   - **Zakres zmian**:

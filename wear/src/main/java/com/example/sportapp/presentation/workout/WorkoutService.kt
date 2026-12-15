@@ -62,6 +62,7 @@ class WorkoutService : Service(), SensorEventListener {
     @Inject lateinit var dataLayerManager: DataLayerManager
     @Inject lateinit var altitudeManager: AltitudeManager
     @Inject lateinit var wearFeatureFlagProvider: WearFeatureFlagProvider
+    @Inject lateinit var activeWorkoutSessionStore: ActiveWorkoutSessionStore
 
     private val binder = LocalBinder()
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -76,6 +77,7 @@ class WorkoutService : Service(), SensorEventListener {
     val workoutState = _workoutState.asStateFlow()
 
     private var status = WorkoutStatus.IDLE
+    private var isStartingOrResuming = false
     private var currentWorkoutId: Long = -1
     private var currentDefinitionId: Long = -1
     private var startTimeMillis: Long = 0L
@@ -107,18 +109,35 @@ class WorkoutService : Service(), SensorEventListener {
     private val batteryReceiver = object : BroadcastReceiver() {
         private var lastTriggeredLevel = -1
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_BATTERY_CHANGED) {
+            if (intent?.action == Intent.ACTION_BATTERY_CHANGED && status != WorkoutStatus.IDLE) {
                 val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                 val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
                 val batteryPct = if (scale > 0) (level * 100 / scale.toFloat()).toInt() else -1
-                
-                // Synchronizacja tylko raz dla danego poziomu w zakresie 1-5%
-                if (batteryPct in 1..5 && batteryPct != lastTriggeredLevel) {
-                    lastTriggeredLevel = batteryPct
-                    serviceScope.launch(Dispatchers.IO) {
-                        Log.w("WorkoutService", "Emergency save and sync triggered at $batteryPct% battery")
-                        performSave(isFinal = true) // Oznaczamy jako zakończony przy awaryjnym zapisie
-                        dataLayerManager.syncAll()
+                val batteryStatus = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val isCharging = batteryStatus == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    batteryStatus == BatteryManager.BATTERY_STATUS_FULL
+
+                when (resolveBatteryAction(batteryPct, isCharging)) {
+                    BatteryAction.CHECKPOINT_SAVE -> {
+                        if (batteryPct != lastTriggeredLevel) {
+                            lastTriggeredLevel = batteryPct
+                            serviceScope.launch(Dispatchers.IO) {
+                                Log.w("WorkoutService", "Low battery checkpoint save triggered at $batteryPct% battery")
+                                performSave(isFinal = false)
+                            }
+                        }
+                    }
+                    BatteryAction.CONTROLLED_STOP -> {
+                        if (batteryPct != lastTriggeredLevel) {
+                            lastTriggeredLevel = batteryPct
+                            Log.w("WorkoutService", "Critical battery ($batteryPct%) without charger — stopping workout safely")
+                            stopWorkout()
+                        }
+                    }
+                    BatteryAction.NONE -> {
+                        if (isCharging || batteryPct > 5) {
+                            lastTriggeredLevel = -1
+                        }
                     }
                 }
             }
@@ -162,45 +181,98 @@ class WorkoutService : Service(), SensorEventListener {
         
         when (intent.action) {
             ACTION_START -> {
-                if (status != WorkoutStatus.IDLE) {
-                    Log.d("WorkoutService", "Workout already in progress, ignoring ACTION_START")
+                if (status != WorkoutStatus.IDLE || isStartingOrResuming) {
+                    Log.d("WorkoutService", "Workout already starting or in progress, ignoring ACTION_START")
                     return START_STICKY
                 }
+                isStartingOrResuming = true
 
                 val definitionId = intent.getLongExtra(EXTRA_DEFINITION_ID, -1L)
                 currentDefinitionId = definitionId
                 fallbackActivityName = intent.getStringExtra(EXTRA_ACTIVITY_NAME) ?: TextsWearPL.GEN_ACTIVITY
                 val hDataJson = intent.getStringExtra(EXTRA_HEALTH_DATA_JSON)
                 val hData = if (hDataJson != null) gson.fromJson(hDataJson, HealthData::class.java) else HealthData()
-                
+
                 serviceScope.launch {
-                    val definition = if (definitionId != -1L) workoutDefinitionDao.getDefinitionById(definitionId) else null
-                    sportDefinition = definition
-                    startTimeMillis = System.currentTimeMillis()
-                    
-                    val workout = WorkoutEntity(
-                        activityName = definition?.name ?: fallbackActivityName,
-                        baseType = definition?.baseType ?: "Other",
-                        startTime = startTimeMillis,
-                        durationFormatted = "00:00",
-                        steps = 0,
-                        distanceSteps = 0.0,
-                        distanceGps = 0.0,
-                        avgSpeedSteps = 0.0,
-                        avgSpeedGps = 0.0,
-                        totalAscent = 0.0,
-                        totalDescent = 0.0,
-                        avgBpm = 0.0,
-                        maxBpm = 0,
-                        totalCalories = 0.0,
-                        maxCalorieMin = 0.0,
-                        durationSeconds = 0,
-                        autoLapDistance = definition?.autoLapDistance,
-                        isFinished = false // Startujemy z false
-                    )
-                    currentWorkoutId = workoutDao.insertWorkout(workout)
-                    withContext(Dispatchers.Main) {
-                        startWorkout(hData)
+                    try {
+                        val definition = if (definitionId != -1L) workoutDefinitionDao.getDefinitionById(definitionId) else null
+                        sportDefinition = definition
+                        startTimeMillis = System.currentTimeMillis()
+
+                        val workout = WorkoutEntity(
+                            activityName = definition?.name ?: fallbackActivityName,
+                            baseType = definition?.baseType ?: "Other",
+                            startTime = startTimeMillis,
+                            durationFormatted = "00:00",
+                            steps = 0,
+                            distanceSteps = 0.0,
+                            distanceGps = 0.0,
+                            avgSpeedSteps = 0.0,
+                            avgSpeedGps = 0.0,
+                            totalAscent = 0.0,
+                            totalDescent = 0.0,
+                            avgBpm = 0.0,
+                            maxBpm = 0,
+                            totalCalories = 0.0,
+                            maxCalorieMin = 0.0,
+                            durationSeconds = 0,
+                            autoLapDistance = definition?.autoLapDistance,
+                            isFinished = false // Startujemy z false
+                        )
+                        currentWorkoutId = workoutDao.insertWorkout(workout)
+                        withContext(Dispatchers.Main) {
+                            startWorkout(hData)
+                        }
+                    } finally {
+                        withContext(Dispatchers.Main) {
+                            isStartingOrResuming = false
+                        }
+                    }
+                }
+            }
+            ACTION_RESUME_RECOVERED -> {
+                if (status != WorkoutStatus.IDLE || isStartingOrResuming) {
+                    Log.d("WorkoutService", "Workout already starting or in progress, ignoring ACTION_RESUME_RECOVERED")
+                    return START_STICKY
+                }
+                val recoveredWorkoutId = intent.getLongExtra(EXTRA_RECOVERED_WORKOUT_ID, -1L)
+                if (recoveredWorkoutId <= 0L) {
+                    abortForegroundStartupSafely()
+                    return START_NOT_STICKY
+                }
+                isStartingOrResuming = true
+                val definitionId = intent.getLongExtra(EXTRA_DEFINITION_ID, -1L)
+                currentDefinitionId = definitionId
+                val hDataJson = intent.getStringExtra(EXTRA_HEALTH_DATA_JSON)
+                val hData = if (hDataJson != null) gson.fromJson(hDataJson, HealthData::class.java) else HealthData()
+
+                serviceScope.launch {
+                    try {
+                        val existingWorkout = workoutDao.getWorkoutById(recoveredWorkoutId)
+                        if (existingWorkout == null || existingWorkout.isFinished) {
+                            activeWorkoutSessionStore.clearSession()
+                            withContext(Dispatchers.Main) {
+                                abortForegroundStartupSafely()
+                            }
+                            return@launch
+                        }
+                        val existingPoints = workoutDao.getPointsForWorkout(recoveredWorkoutId)
+                        val definition = if (definitionId != -1L) {
+                            workoutDefinitionDao.getDefinitionById(definitionId)
+                        } else {
+                            null
+                        }
+                        sportDefinition = definition
+                        fallbackActivityName = existingWorkout.activityName
+                        startTimeMillis = existingWorkout.startTime
+                        currentWorkoutId = recoveredWorkoutId
+                        withContext(Dispatchers.Main) {
+                            startWorkout(hData, existingWorkout = existingWorkout, existingPoints = existingPoints)
+                        }
+                    } finally {
+                        withContext(Dispatchers.Main) {
+                            isStartingOrResuming = false
+                        }
                     }
                 }
             }
@@ -210,30 +282,61 @@ class WorkoutService : Service(), SensorEventListener {
         return START_STICKY
     }
 
-    private fun startWorkout(hData: HealthData) {
+    private fun startWorkout(
+        hData: HealthData,
+        existingWorkout: WorkoutEntity? = null,
+        existingPoints: List<WorkoutPointEntity> = emptyList()
+    ) {
         if (status != WorkoutStatus.IDLE) return
-        
+
+        val priorSeconds = if (existingWorkout != null) {
+            val lastPtSec = existingPoints.lastOrNull()?.let {
+                OrphanedWorkoutRecoveryManager.parseElapsedSeconds(it.time)
+            } ?: 0L
+            maxOf(existingWorkout.durationSeconds, lastPtSec)
+        } else {
+            0L
+        }
+
         this.healthData = hData
         status = WorkoutStatus.ACTIVE
+        updateInMemorySessionState(status, currentWorkoutId, currentDefinitionId)
         lastResumeTimeMillis = System.currentTimeMillis()
-        totalMillisBeforePause = 0L
-        totalSeconds = 0L
+        totalMillisBeforePause = priorSeconds * 1000L
+        totalSeconds = priorSeconds
         heartRate = 0f
-        maxBpm = 0
+        maxBpm = if (existingWorkout != null) {
+            existingPoints.mapNotNull { it.bpm }.maxOrNull() ?: (existingWorkout.maxBpm ?: 0)
+        } else 0
         lastSensorStepCount = -1
-        currentSteps = 0
-        totalDistance = 0f
+        currentSteps = if (existingWorkout != null) {
+            existingPoints.lastOrNull { it.steps != null }?.steps ?: (existingWorkout.steps ?: 0)
+        } else 0
+        totalDistance = if (existingWorkout != null) {
+            existingPoints.lastOrNull { it.distanceGps != null }?.distanceGps?.toFloat()
+                ?: (existingWorkout.distanceGps?.toFloat() ?: 0f)
+        } else 0f
         lastLocation = null
         speedKmH = 0f
-        maxSpeedGps = 0.0
-        maxSpeedSteps = 0.0
-        altitude = null
+        maxSpeedGps = existingPoints.mapNotNull { it.speedGps }.maxOrNull() ?: 0.0
+        maxSpeedSteps = existingPoints.mapNotNull { it.speedSteps }.maxOrNull() ?: 0.0
+        altitude = existingPoints.lastOrNull { it.altitude != null }?.altitude
         pressureValue = 0.0
-        totalCaloriesAcc = 0.0
+        totalCaloriesAcc = if (existingWorkout != null) {
+            existingPoints.lastOrNull { it.calorieSum != null }?.calorieSum ?: (existingWorkout.totalCalories ?: 0.0)
+        } else 0.0
         pointsList.clear()
-        
+        if (existingPoints.isNotEmpty()) {
+            pointsList.addAll(existingPoints.takeLast(200))
+        }
+
         altitudeManager.reset()
-        logger = WorkoutLogger(workoutDao, currentWorkoutId, hData, sportDefinition?.sensors ?: emptyList())
+        logger = WorkoutLogger(workoutDao, currentWorkoutId, hData, sportDefinition?.sensors ?: emptyList()).also {
+            it.seedFromExistingPoints(existingPoints)
+        }
+        serviceScope.launch(Dispatchers.IO) {
+            persistActiveSessionCheckpoint()
+        }
         
         wakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK, "SportApp:WorkoutWakeLock"
@@ -290,17 +393,24 @@ class WorkoutService : Service(), SensorEventListener {
             lastLocation = null
             lastSensorStepCount = -1
         }
+        updateInMemorySessionState(status, currentWorkoutId, currentDefinitionId)
         updateNotification()
-        updateState(null)
+        updateState(existingPointsFallback())
         sendLiveData(_workoutState.value.lastPoint)
 
-        // Po zapauzowaniu aktywności - tylko zapis, bez sync (aby nie wysyłać nieukończonych do HC)
+        // Po zapauzowaniu aktywności - checkpoint punktów i stanu sesji w DataStore, bez sync do chmury
         if (wasActive && status == WorkoutStatus.PAUSED) {
             serviceScope.launch {
                 performSave(isFinal = false)
             }
+        } else if (status == WorkoutStatus.ACTIVE) {
+            serviceScope.launch(Dispatchers.IO) {
+                persistActiveSessionCheckpoint()
+            }
         }
     }
+
+    private fun existingPointsFallback(): WorkoutPointEntity? = pointsList.lastOrNull()
 
     private fun stopWorkout() {
         // Natychmiastowe zatrzymanie timerów
@@ -312,6 +422,8 @@ class WorkoutService : Service(), SensorEventListener {
         }
         totalSeconds = totalMillisBeforePause / 1000
         status = WorkoutStatus.IDLE
+        isStartingOrResuming = false
+        updateInMemorySessionState(WorkoutStatus.IDLE, -1L, -1L)
         unregisterSensors()
         locationCallback?.let { fusedLocationClient.removeLocationUpdates(it) }
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -389,7 +501,27 @@ class WorkoutService : Service(), SensorEventListener {
                 workoutDao.updateWorkout(updatedWorkout)
                 Log.d("WorkoutService", "Workout session $currentWorkoutId saved (isFinal=$isFinal)")
             }
+
+            if (isFinal) {
+                activeWorkoutSessionStore.clearSession()
+            } else {
+                persistActiveSessionCheckpoint()
+            }
         }
+    }
+
+    private suspend fun persistActiveSessionCheckpoint() {
+        if (currentWorkoutId <= 0L || status == WorkoutStatus.IDLE) return
+        runCatching {
+            activeWorkoutSessionStore.saveCheckpoint(
+                workoutId = currentWorkoutId,
+                definitionId = currentDefinitionId,
+                activityName = sportDefinition?.name ?: fallbackActivityName,
+                status = status,
+                accumulatedDurationSeconds = totalSeconds,
+                checkpointTimeMillis = System.currentTimeMillis()
+            )
+        }.onFailure { Log.w("WorkoutService", "Failed to persist active session checkpoint", it) }
     }
 
     private fun registerSensors() {
@@ -513,10 +645,9 @@ class WorkoutService : Service(), SensorEventListener {
     private fun startAutosave() {
         autosaveJob = serviceScope.launch {
             while (isActive) {
-                delay(60000) // 60 sekund
+                delay(AUTOSAVE_INTERVAL_MS) // Checkpoint co 15 sekund (ochrona B7)
                 if (status == WorkoutStatus.ACTIVE) {
                     performSave(isFinal = false)
-                    // Usunięto syncAll() stąd - synchronizacja tylko po zakończeniu lub przy niskiej baterii
                 }
             }
         }
@@ -637,21 +768,76 @@ class WorkoutService : Service(), SensorEventListener {
         else String.format(Locale.US, "%02d:%02d", m, s)
     }
 
+    private fun abortForegroundStartupSafely() {
+        runCatching {
+            val notification = createNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        }
+        stopSelf()
+    }
+
     override fun onDestroy() {
+        updateInMemorySessionState(WorkoutStatus.IDLE, -1L, -1L)
         unregisterReceiver(batteryReceiver)
         serviceScope.cancel()
         wakeLock?.let { if (it.isHeld) it.release() }
         super.onDestroy()
     }
 
+    enum class BatteryAction {
+        NONE,
+        CHECKPOINT_SAVE,
+        CONTROLLED_STOP
+    }
+
     companion object {
         const val CHANNEL_ID = "WorkoutServiceChannel"
         const val NOTIFICATION_ID = 1
+        const val AUTOSAVE_INTERVAL_MS = 15_000L
         const val ACTION_START = "ACTION_START"
+        const val ACTION_RESUME_RECOVERED = "ACTION_RESUME_RECOVERED"
         const val ACTION_PAUSE_RESUME = "ACTION_PAUSE_RESUME"
         const val ACTION_STOP = "ACTION_STOP"
         const val EXTRA_ACTIVITY_NAME = "EXTRA_ACTIVITY_NAME"
         const val EXTRA_DEFINITION_ID = "EXTRA_DEFINITION_ID"
+        const val EXTRA_RECOVERED_WORKOUT_ID = "EXTRA_RECOVERED_WORKOUT_ID"
         const val EXTRA_HEALTH_DATA_JSON = "EXTRA_HEALTH_DATA_JSON"
+
+        @Volatile
+        private var inMemoryStatus: WorkoutStatus = WorkoutStatus.IDLE
+
+        @Volatile
+        private var inMemoryWorkoutId: Long = -1L
+
+        @Volatile
+        private var inMemoryDefinitionId: Long = -1L
+
+        private fun updateInMemorySessionState(status: WorkoutStatus, workoutId: Long, definitionId: Long) {
+            inMemoryStatus = status
+            inMemoryWorkoutId = workoutId
+            inMemoryDefinitionId = definitionId
+        }
+
+        fun isSessionInMemory(): Boolean = inMemoryStatus != WorkoutStatus.IDLE && inMemoryWorkoutId > 0L
+
+        fun currentInMemoryDefinitionId(): Long = inMemoryDefinitionId
+
+        internal fun resolveBatteryAction(batteryPct: Int, isCharging: Boolean): BatteryAction {
+            if (isCharging || batteryPct <= 0) return BatteryAction.NONE
+            return when {
+                batteryPct <= 3 -> BatteryAction.CONTROLLED_STOP
+                batteryPct <= 5 -> BatteryAction.CHECKPOINT_SAVE
+                else -> BatteryAction.NONE
+            }
+        }
     }
 }
