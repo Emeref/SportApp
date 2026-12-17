@@ -15,5 +15,7 @@ data class ExerciseSessionSyncDto(
     val avgSpeedMps: Double? = null,
     val maxSpeedMps: Double? = null,
     val alreadyImported: Boolean = false,
-    val isSelected: Boolean = !alreadyImported
+    val isSelected: Boolean = !alreadyImported,
+    val routeConsentRequired: Boolean = false,
+    val consentedRoute: List<LocationSample>? = null
 )

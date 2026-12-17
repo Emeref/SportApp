@@ -37,7 +37,7 @@ object HealthConnectPermissions {
         HealthPermission.getReadPermission(StepsRecord::class),
         HealthPermission.getReadPermission(ElevationGainedRecord::class),
         // Routes are often handled as part of ExerciseSessionRecord or via special permissions
-        "android.permission.health.READ_EXERCISE_ROUTES",
+        HealthConnectManager.PERMISSION_READ_EXERCISE_ROUTES,
         "android.permission.health.WRITE_EXERCISE_ROUTE"
     )
 

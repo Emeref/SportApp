@@ -563,7 +563,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
 ### SEKCJA 4 (Priorytet P1 — Poprawność Logiki): Matematyka Treningowa, Edycja, Importy, Pauza i Stan Startowy
 *Cel sekcji: Wyeliminowanie wszystkich przekłamań w wyliczeniach statystyk, przycinaniu treningu, okrążeniach `>= 24h`, imporcie Health Connect / GPX, eksporcie FIT oraz na ekranie głównym.*
 
-- [ ] **Krok 4.1: Naprawa `trimWorkout`, `LapManager` (`>= 24h`), wielowątkowości formatowania dat i stabilnego klucza ustawień sportu**
+- [x] **Krok 4.1: Naprawa `trimWorkout`, `LapManager` (`>= 24h`), wielowątkowości formatowania dat i stabilnego klucza ustawień sportu**
   - **Warunek wstępny**: Ukończona `Sekcja 3`.
   - **Rozwiązywane problemy**: `[BUG-07]` (część 1, 2, 5, 6) oraz założenie **B1**
   - **Zakres zmian**:
@@ -574,7 +574,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
     5. Dodać testy w `WorkoutTrimAndLapIntegrityTest` (w tym test regresji po zmianie nazwy sportu).
   - **Weryfikacja (DoD)**: `./gradlew assembleDebug testDebugUnitTest`
 
-- [ ] **Krok 4.2: Naprawa importu tras GPS z Health Connect (`exerciseRouteResult` + `READ_EXERCISE_ROUTES`), kalorii w `GpxImporter` oraz profilu w `FitExporter`**
+- [x] **Krok 4.2: Naprawa importu tras GPS z Health Connect (`exerciseRouteResult` + `READ_EXERCISE_ROUTES`), kalorii w `GpxImporter` oraz profilu w `FitExporter`**
   - **Warunek wstępny**: Ukończony `Krok 4.1`.
   - **Rozwiązywane problemy**: `[BUG-07]` (część 3, 4)
   - **Zakres zmian**:
@@ -584,7 +584,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
     4. Rozszerzyć `FitExporterTest.kt` i dodać testy jednostkowe dla `GpxImporter` i `ExerciseSyncUseCase`.
   - **Weryfikacja (DoD)**: `./gradlew assembleDebug testDebugUnitTest`
 
-- [ ] **Krok 4.3: Naprawa `HomeViewModel` (wyciek `DataItemBuffer`, Hilt DI `MobileSettingsManager`, sporty bez GPS w `+`, świeżość `/workout_data`), reset dat w `OverallStatsScreen` i weryfikacja pauzy**
+- [x] **Krok 4.3: Naprawa `HomeViewModel` (wyciek `DataItemBuffer`, Hilt DI `MobileSettingsManager`, sporty bez GPS w `+`, świeżość `/workout_data`), reset dat w `OverallStatsScreen` i weryfikacja pauzy**
   - **Warunek wstępny**: Ukończony `Krok 4.2`.
   - **Rozwiązywane problemy**: `[BUG-05]`, założenia **B1**, **B3** oraz priorytet pauzy z `TODO.md:114`
   - **Zakres zmian**:

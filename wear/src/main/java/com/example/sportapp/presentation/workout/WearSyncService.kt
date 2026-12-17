@@ -161,7 +161,7 @@ class WearSyncService : WearableListenerService() {
                                     definitions
                                 }
                                 
-                                workoutDefinitionDao.syncDefinitions(finalDefinitions)
+                                workoutDefinitionDao.syncDefinitionsAndMigrateRenames(finalDefinitions)
                                 Log.d("WearSyncService", "Successfully synced ${finalDefinitions.size} definitions from mobile")
                             } catch (e: Exception) {
                                 Log.e("WearSyncService", "Failed to process definitions JSON", e)

@@ -475,7 +475,7 @@ class ActivityDetailViewModel @Inject constructor(
                     
                     val exporter = when (format) {
                         ExportFormat.GPX -> GpxExporter()
-                        ExportFormat.FIT -> FitExporter()
+                        ExportFormat.FIT -> FitExporter(mobileSettings.value.healthData)
                     }
                     val data = exporter.generateExport(workout, points, laps)
                     

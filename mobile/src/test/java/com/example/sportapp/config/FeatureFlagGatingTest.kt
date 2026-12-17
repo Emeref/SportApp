@@ -404,6 +404,9 @@ class FeatureFlagGatingTest {
                 repository = FakeWorkoutRepository(),
                 syncStatusManager = mockk<SyncStatusManager>(relaxed = true),
                 liveLocationDao = liveLocationDao,
+                settingsManager = mockk<MobileSettingsManager>(relaxed = true) {
+                    every { settingsFlow } returns flowOf(MobileSettingsState())
+                },
                 featureFlagProvider = StaticFeatureFlagProvider(AppFeatureFlags(isLiveTrackingEnabled = false))
             )
 

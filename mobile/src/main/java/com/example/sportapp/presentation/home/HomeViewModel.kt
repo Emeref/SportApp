@@ -33,9 +33,9 @@ class HomeViewModel @Inject constructor(
     private val repository: IWorkoutRepository,
     private val syncStatusManager: SyncStatusManager,
     private val liveLocationDao: LiveLocationDao,
+    private val settingsManager: MobileSettingsManager,
     private val featureFlagProvider: FeatureFlagProvider = StaticFeatureFlagProvider()
 ) : ViewModel(), MessageClient.OnMessageReceivedListener, DataClient.OnDataChangedListener {
-    private val settingsManager = MobileSettingsManager(context)
     private val messageClient by lazy { Wearable.getMessageClient(context) }
     private val dataClient by lazy { Wearable.getDataClient(context) }
 
@@ -56,12 +56,9 @@ class HomeViewModel @Inject constructor(
 
     val isSyncing = syncStatusManager.isSyncing
 
+    // Wszystkie zdefiniowane sporty (również halowe/siłowe bez GPS — wymóg B1)
     val locationDefinitions: StateFlow<List<WorkoutDefinition>> = repository.getAllDefinitions()
-        .map { definitions ->
-            definitions.filter { def ->
-                def.sensors.any { it.isRecording && (it.sensorId == WorkoutSensor.SPEED_GPS.id || it.sensorId == WorkoutSensor.DISTANCE_GPS.id || it.sensorId == WorkoutSensor.MAP.id) }
-            }
-        }.stateIn(
+        .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
@@ -104,7 +101,11 @@ class HomeViewModel @Inject constructor(
                         try {
                             dataItems.forEach { item ->
                                 if (item.uri.path == "/workout_data") {
-                                    processWorkoutData(item)
+                                    val dataMap = DataMapItem.fromDataItem(item).dataMap
+                                    val ts = dataMap.getLong("timestamp", 0L)
+                                    if (isFreshLiveWorkoutTimestamp(ts)) {
+                                        processWorkoutData(item)
+                                    }
                                 }
                             }
                         } finally {
@@ -287,6 +288,19 @@ class HomeViewModel @Inject constructor(
             } catch (e: Exception) {
                 Log.e("HomeViewModel", "startActivityOnWatch: Error", e)
             }
+        }
+    }
+
+    companion object {
+        const val LIVE_DATA_MAX_AGE_MS = 60_000L
+
+        internal fun isFreshLiveWorkoutTimestamp(
+            timestampMillis: Long,
+            nowMillis: Long = System.currentTimeMillis()
+        ): Boolean {
+            if (timestampMillis <= 0L) return false
+            val age = nowMillis - timestampMillis
+            return age <= LIVE_DATA_MAX_AGE_MS
         }
     }
 }

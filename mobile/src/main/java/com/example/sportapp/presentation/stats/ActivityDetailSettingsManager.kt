@@ -141,4 +141,26 @@ class ActivityDetailSettingsManager(private val context: Context) {
             preferences.remove(getTrackColorKey(typeName))
         }
     }
+
+    suspend fun migrateSettingsOnRename(oldName: String, newName: String) {
+        if (oldName.isBlank() || newName.isBlank() || oldName == newName) return
+        context.activityDetailDataStore.edit { preferences ->
+            val oldChartsKey = getVisibleChartsKey(oldName)
+            val oldWidgetsKey = getVisibleWidgetsKey(oldName)
+            val oldColorKey = getTrackColorKey(oldName)
+
+            preferences[oldChartsKey]?.let {
+                preferences[getVisibleChartsKey(newName)] = it
+                preferences.remove(oldChartsKey)
+            }
+            preferences[oldWidgetsKey]?.let {
+                preferences[getVisibleWidgetsKey(newName)] = it
+                preferences.remove(oldWidgetsKey)
+            }
+            preferences[oldColorKey]?.let {
+                preferences[getTrackColorKey(newName)] = it
+                preferences.remove(oldColorKey)
+            }
+        }
+    }
 }

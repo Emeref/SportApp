@@ -32,4 +32,23 @@ interface WorkoutDefinitionDao {
         deleteAllDefinitions()
         insertDefinitions(definitions)
     }
+
+    @Query("SELECT * FROM workout_definitions ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllDefinitionsOnce(): List<WorkoutDefinition>
+
+    @Query("UPDATE workouts SET activityName = :newName WHERE activityName = :oldName")
+    suspend fun renameWorkoutsActivityName(oldName: String, newName: String)
+
+    @Transaction
+    suspend fun syncDefinitionsAndMigrateRenames(definitions: List<WorkoutDefinition>) {
+        val previousById = getAllDefinitionsOnce().associateBy { it.id }
+        definitions.forEach { incoming ->
+            val oldName = previousById[incoming.id]?.name
+            if (!oldName.isNullOrBlank() && oldName != incoming.name) {
+                renameWorkoutsActivityName(oldName, incoming.name)
+            }
+        }
+        deleteAllDefinitions()
+        insertDefinitions(definitions)
+    }
 }

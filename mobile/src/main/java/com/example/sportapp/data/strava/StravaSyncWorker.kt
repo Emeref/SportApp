@@ -51,7 +51,7 @@ class StravaSyncWorker @AssistedInject constructor(
             
             val settings = settingsManager.settingsFlow.first()
             val exporter = if (settings.defaultExportFormat == ExportFormat.FIT && featureFlagProvider.isExportFitEnabled) {
-                FitExporter()
+                FitExporter(settings.healthData)
             } else {
                 GpxExporter()
             }

@@ -83,6 +83,7 @@ class WorkoutService : Service(), SensorEventListener {
     private var startTimeMillis: Long = 0L
     private var totalMillisBeforePause: Long = 0L
     private var lastResumeTimeMillis: Long = 0L
+    private var lastActiveCalorieTickMillis: Long = 0L
     private var totalSeconds = 0L
     private var heartRate = 0f
     private var maxBpm = 0
@@ -301,7 +302,9 @@ class WorkoutService : Service(), SensorEventListener {
         this.healthData = hData
         status = WorkoutStatus.ACTIVE
         updateInMemorySessionState(status, currentWorkoutId, currentDefinitionId)
-        lastResumeTimeMillis = System.currentTimeMillis()
+        val startOrResumeNow = System.currentTimeMillis()
+        lastResumeTimeMillis = startOrResumeNow
+        lastActiveCalorieTickMillis = startOrResumeNow
         totalMillisBeforePause = priorSeconds * 1000L
         totalSeconds = priorSeconds
         heartRate = 0f
@@ -386,12 +389,16 @@ class WorkoutService : Service(), SensorEventListener {
             status = WorkoutStatus.PAUSED
             totalMillisBeforePause += (System.currentTimeMillis() - lastResumeTimeMillis)
             totalSeconds = totalMillisBeforePause / 1000
+            speedKmH = 0f
         } else if (status == WorkoutStatus.PAUSED) {
             status = WorkoutStatus.ACTIVE
-            lastResumeTimeMillis = System.currentTimeMillis()
-            // Resetuj parametry ruchu, aby nie liczyć skoku dystansu/kroków podczas pauzy
+            val resumeNow = System.currentTimeMillis()
+            lastResumeTimeMillis = resumeNow
+            lastActiveCalorieTickMillis = resumeNow
+            // Resetuj parametry ruchu, aby nie liczyć skoku dystansu/kroków/prędkości podczas pauzy
             lastLocation = null
             lastSensorStepCount = -1
+            speedKmH = 0f
         }
         updateInMemorySessionState(status, currentWorkoutId, currentDefinitionId)
         updateNotification()
@@ -542,7 +549,6 @@ class WorkoutService : Service(), SensorEventListener {
 
     private fun startTimer() {
         timerJob = serviceScope.launch {
-            var lastUpdateMillis = System.currentTimeMillis()
             var lastNotificationUpdateMillis = 0L
             var lastLiveDataUpdateMillis = 0L
             while (isActive) {
@@ -551,12 +557,12 @@ class WorkoutService : Service(), SensorEventListener {
                     if (status != WorkoutStatus.ACTIVE) continue
 
                     val now = System.currentTimeMillis()
-                    val deltaMillis = now - lastUpdateMillis
-                    lastUpdateMillis = now
-                    
+                    val deltaMillis = (now - lastActiveCalorieTickMillis).coerceIn(0L, 5_000L)
+                    lastActiveCalorieTickMillis = now
+
                     val totalMillis = totalMillisBeforePause + (now - lastResumeTimeMillis)
                     totalSeconds = totalMillis / 1000
-                    
+
                     val calorieMinNow = healthData?.let { CalorieCalculator.calculateHRR(heartRate, it) } ?: 0.0
                     totalCaloriesAcc += (calorieMinNow / 60000.0) * deltaMillis
                     
@@ -597,7 +603,6 @@ class WorkoutService : Service(), SensorEventListener {
                     }
                 } else {
                     delay(500)
-                    lastUpdateMillis = System.currentTimeMillis()
                 }
             }
         }
@@ -688,11 +693,13 @@ class WorkoutService : Service(), SensorEventListener {
                 Sensor.TYPE_HEART_RATE -> if (it.values.isNotEmpty()) heartRate = it.values[0]
                 Sensor.TYPE_STEP_COUNTER -> if (it.values.isNotEmpty()) {
                     val sensorSteps = it.values[0].toInt()
-                    if (lastSensorStepCount != -1) {
-                        val delta = sensorSteps - lastSensorStepCount
-                        if (delta > 0) currentSteps += delta
-                    }
-                    lastSensorStepCount = sensorSteps
+                    val (addedDelta, nextBaseline) = computeStepDeltaOnActiveEvent(
+                        status = status,
+                        previousBaseline = lastSensorStepCount,
+                        rawHardwareStepCounter = sensorSteps
+                    )
+                    currentSteps += addedDelta
+                    lastSensorStepCount = nextBaseline
                 }
                 Sensor.TYPE_PRESSURE -> if (it.values.isNotEmpty()) {
                     pressureValue = it.values[0].toDouble()
@@ -839,5 +846,96 @@ class WorkoutService : Service(), SensorEventListener {
                 else -> BatteryAction.NONE
             }
         }
+
+        internal fun computeStepDeltaOnActiveEvent(
+            status: WorkoutStatus,
+            previousBaseline: Int,
+            rawHardwareStepCounter: Int
+        ): Pair<Int, Int> {
+            if (status != WorkoutStatus.ACTIVE) {
+                return 0 to previousBaseline
+            }
+            if (previousBaseline == -1) {
+                return 0 to rawHardwareStepCounter
+            }
+            val delta = (rawHardwareStepCounter - previousBaseline).coerceAtLeast(0)
+            return delta to rawHardwareStepCounter
+        }
+    }
+}
+
+internal class WorkoutPauseSessionTracker(startTimeMillis: Long) {
+    var status: WorkoutStatus = WorkoutStatus.ACTIVE
+        private set
+    var totalMillisBeforePause: Long = 0L
+        private set
+    var lastResumeTimeMillis: Long = startTimeMillis
+        private set
+    var lastActiveCalorieTickMillis: Long = startTimeMillis
+        private set
+    var currentSteps: Int = 0
+        private set
+    private var lastSensorStepCount: Int = -1
+    var totalDistanceMeters: Float = 0f
+        private set
+    private var lastLocation: Location? = null
+    var speedKmH: Float = 0f
+        private set
+    var totalCaloriesKcal: Double = 0.0
+        private set
+
+    fun pause(nowMillis: Long) {
+        if (status != WorkoutStatus.ACTIVE) return
+        status = WorkoutStatus.PAUSED
+        totalMillisBeforePause += (nowMillis - lastResumeTimeMillis).coerceAtLeast(0L)
+        speedKmH = 0f
+    }
+
+    fun resume(nowMillis: Long) {
+        if (status != WorkoutStatus.PAUSED) return
+        status = WorkoutStatus.ACTIVE
+        lastResumeTimeMillis = nowMillis
+        lastActiveCalorieTickMillis = nowMillis
+        lastLocation = null
+        lastSensorStepCount = -1
+        speedKmH = 0f
+    }
+
+    fun elapsedSeconds(nowMillis: Long): Long {
+        val activeSegment = if (status == WorkoutStatus.ACTIVE) {
+            (nowMillis - lastResumeTimeMillis).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        return (totalMillisBeforePause + activeSegment) / 1000L
+    }
+
+    fun onStepCounterEvent(rawHardwareStepCounter: Int) {
+        if (status != WorkoutStatus.ACTIVE) return
+        val (added, nextBaseline) = WorkoutService.computeStepDeltaOnActiveEvent(
+            status = status,
+            previousBaseline = lastSensorStepCount,
+            rawHardwareStepCounter = rawHardwareStepCounter
+        )
+        currentSteps += added
+        lastSensorStepCount = nextBaseline
+    }
+
+    fun onLocationUpdate(location: Location) {
+        if (status != WorkoutStatus.ACTIVE) return
+        lastLocation?.let { prev ->
+            totalDistanceMeters += prev.distanceTo(location)
+        }
+        lastLocation = location
+        speedKmH = location.speed * 3.6f
+    }
+
+    fun onTimerTick(nowMillis: Long, heartRate: Float, healthData: HealthData): Long {
+        if (status != WorkoutStatus.ACTIVE) return elapsedSeconds(nowMillis)
+        val deltaMillis = (nowMillis - lastActiveCalorieTickMillis).coerceIn(0L, 5_000L)
+        lastActiveCalorieTickMillis = nowMillis
+        val calPerMin = CalorieCalculator.calculateHRR(heartRate, healthData)
+        totalCaloriesKcal += (calPerMin / 60_000.0) * deltaMillis
+        return elapsedSeconds(nowMillis)
     }
 }

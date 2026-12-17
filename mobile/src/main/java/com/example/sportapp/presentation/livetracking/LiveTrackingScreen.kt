@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.config.LocalFeatureFlags
+import com.example.sportapp.data.model.WorkoutSensor
 import com.example.sportapp.presentation.settings.AppMapType
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
@@ -74,7 +75,7 @@ fun LiveTrackingScreen(
     var showMapTypeDialog by remember { mutableStateOf(false) }
 
     val showMap = featureFlags.isMapsEnabled &&
-        (activeDefinition?.sensors?.find { it.sensorId == "map" }?.isRecording != false)
+        (activeDefinition?.sensors?.find { it.sensorId == WorkoutSensor.MAP.id }?.isRecording == true)
 
     // Keep Screen On
     val activity = context as? Activity

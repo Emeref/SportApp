@@ -1,10 +1,13 @@
 package com.example.sportapp.presentation.livetracking
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.location.Location
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.sportapp.AppConstants
@@ -12,6 +15,7 @@ import com.example.sportapp.data.IWorkoutRepository
 import com.example.sportapp.data.db.LiveLocationDao
 import com.example.sportapp.data.db.LiveLocationPoint
 import com.example.sportapp.data.model.WorkoutDefinition
+import com.example.sportapp.data.model.WorkoutSensor
 import com.example.sportapp.presentation.settings.AppMapType
 import com.example.sportapp.presentation.settings.MobileSettingsManager
 import com.example.sportapp.presentation.settings.MobileSettingsState
@@ -176,6 +180,10 @@ class LiveTrackingViewModel @Inject constructor(
     }
 
     private fun startTrackingService(sessionStartTime: Long = _sessionStartTime.value) {
+        if (!hasLocationPermission(context)) {
+            Log.w("LiveTrackingVM", "Skipping LiveTrackingService start: location permission not granted")
+            return
+        }
         val intent = Intent(context, LiveTrackingService::class.java).apply {
             action = LiveTrackingService.ACTION_START
             if (sessionStartTime > 0L) {
@@ -195,7 +203,13 @@ class LiveTrackingViewModel @Inject constructor(
 
     fun setActiveDefinition(definitionId: Long) {
         viewModelScope.launch {
-            _activeDefinition.value = repository.getDefinitionById(definitionId)
+            val loaded = repository.getDefinitionById(definitionId)
+            _activeDefinition.value = loaded
+            if (loaded != null && !definitionRequiresPhoneGps(loaded)) {
+                stopTrackingService()
+            } else if (loaded != null && definitionRequiresPhoneGps(loaded) && _sessionStartTime.value > 0L && !_isFinished.value) {
+                startTrackingService(_sessionStartTime.value)
+            }
         }
     }
 
@@ -234,15 +248,34 @@ class LiveTrackingViewModel @Inject constructor(
             }
         }
         _sensorData.value = newData
+
+        val hasDefinitionId = dataMap.containsKey("definitionId")
+        val incomingDefId = if (hasDefinitionId) dataMap.getLong("definitionId", -1L) else -1L
         
         if (dataMap.containsKey("startTime")) {
             val startTime = dataMap.getLong("startTime")
             if (_sessionStartTime.value != startTime && startTime != 0L) {
                 _sessionStartTime.value = startTime
                 _isFinished.value = false // Resetujemy stan zakończenia dla nowej sesji
-                Log.d("LiveTrackingVM", "New session started, starting foreground service")
-                startTrackingService(startTime)
+                when (resolvePhoneGpsStartDecision(_activeDefinition.value, incomingDefId)) {
+                    PhoneGpsStartDecision.START -> {
+                        Log.d("LiveTrackingVM", "New GPS session started, starting foreground service")
+                        startTrackingService(startTime)
+                    }
+                    PhoneGpsStartDecision.SKIP_INDOOR -> {
+                        Log.d("LiveTrackingVM", "New indoor/non-GPS session started; skipping phone GPS service")
+                    }
+                    PhoneGpsStartDecision.DEFER_UNTIL_DEFINITION_LOADED -> {
+                        // setActiveDefinition(incomingDefId) poniżej załaduje definicję z Room i uruchomi
+                        // LiveTrackingService WYŁĄCZNIE wtedy, gdy definitionRequiresPhoneGps(loaded) == true
+                        Log.d("LiveTrackingVM", "Deferring phone GPS service start until definition $incomingDefId loads")
+                    }
+                }
             }
+        }
+
+        if (incomingDefId > 0L && _activeDefinition.value?.id != incomingDefId) {
+            setActiveDefinition(incomingDefId)
         }
 
         if (dataMap.containsKey("duration")) {
@@ -261,13 +294,6 @@ class LiveTrackingViewModel @Inject constructor(
         val status = dataMap.getString("status")
         if (status != null) {
             _isPaused.value = (status == "PAUSED")
-        }
-
-        if (dataMap.containsKey("definitionId")) {
-            val defId = dataMap.getLong("definitionId")
-            if (_activeDefinition.value?.id != defId) {
-                setActiveDefinition(defId)
-            }
         }
     }
 
@@ -377,4 +403,48 @@ class LiveTrackingViewModel @Inject constructor(
             _currentDurationSeconds.value = 0L
         }
     }
+
+    companion object {
+        internal fun resolvePhoneGpsStartDecision(
+            currentDefinition: WorkoutDefinition?,
+            incomingDefinitionId: Long
+        ): PhoneGpsStartDecision {
+            val definitionMatches = currentDefinition != null &&
+                (incomingDefinitionId <= 0L || currentDefinition.id == incomingDefinitionId)
+            return when {
+                definitionMatches && definitionRequiresPhoneGps(currentDefinition!!) -> PhoneGpsStartDecision.START
+                definitionMatches -> PhoneGpsStartDecision.SKIP_INDOOR
+                incomingDefinitionId > 0L -> PhoneGpsStartDecision.DEFER_UNTIL_DEFINITION_LOADED
+                else -> PhoneGpsStartDecision.START
+            }
+        }
+
+        internal fun hasLocationPermission(context: Context): Boolean {
+            return ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+        }
+
+        internal fun definitionRequiresPhoneGps(definition: WorkoutDefinition): Boolean {
+            return definition.sensors.any { sensor ->
+                sensor.isRecording && (
+                    sensor.sensorId == WorkoutSensor.MAP.id ||
+                        sensor.sensorId == WorkoutSensor.DISTANCE_GPS.id ||
+                        sensor.sensorId == WorkoutSensor.SPEED_GPS.id
+                    )
+            }
+        }
+    }
+}
+
+
+internal enum class PhoneGpsStartDecision {
+    START,
+    SKIP_INDOOR,
+    DEFER_UNTIL_DEFINITION_LOADED
 }

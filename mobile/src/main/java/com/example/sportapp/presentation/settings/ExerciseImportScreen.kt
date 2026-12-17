@@ -1,5 +1,6 @@
 package com.example.sportapp.presentation.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.health.connect.client.contracts.ExerciseRouteRequestContract
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.healthconnect.model.ExerciseSessionSyncDto
@@ -31,6 +33,19 @@ fun ExerciseImportScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val texts = LocalMobileTexts.current
+
+    val routeConsentLauncher = rememberLauncherForActivityResult(
+        contract = ExerciseRouteRequestContract()
+    ) { exerciseRoute ->
+        viewModel.onRouteConsentResult(exerciseRoute)
+    }
+
+    LaunchedEffect(uiState.pendingRouteConsentSessionId) {
+        val pendingSessionId = uiState.pendingRouteConsentSessionId
+        if (pendingSessionId != null) {
+            routeConsentLauncher.launch(pendingSessionId)
+        }
+    }
 
     if (uiState.showConfirmDialog) {
         val selectedCount = uiState.sessions.count { it.isSelected && !it.alreadyImported }

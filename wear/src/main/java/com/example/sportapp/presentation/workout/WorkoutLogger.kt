@@ -69,12 +69,12 @@ class WorkoutLogger(
 
         if (bpm != null && bpm > 0) heartRates.add(bpm)
 
-        val currentTime = System.currentTimeMillis()
-        // Obliczanie stepsMin (kadencji) na podstawie okna 20 sekund
+        val activeTimeMs = durationSeconds * 1000L
+        // Obliczanie stepsMin (kadencji) na podstawie okna 20 sekund aktywnego czasu (odporne na pauzę!)
         if (kroki != null) {
-            stepHistory.add(currentTime to kroki)
-            // Usuwamy wpisy starsze niż 20 sekund
-            stepHistory.removeAll { it.first < currentTime - CADENCE_WINDOW_MS }
+            stepHistory.add(activeTimeMs to kroki)
+            // Usuwamy wpisy starsze niż 20 sekund aktywnego biegu
+            stepHistory.removeAll { it.first < activeTimeMs - CADENCE_WINDOW_MS }
         }
 
         val stepsMin = if (stepHistory.size >= 2) {

@@ -191,4 +191,18 @@ interface WorkoutDao {
             localId
         }
     }
+
+    @Transaction
+    suspend fun trimWorkoutWithLaps(
+        workout: WorkoutEntity,
+        startId: Long,
+        endId: Long,
+        updatedPoints: List<WorkoutPointEntity>,
+        updatedLaps: List<WorkoutLap>
+    ) {
+        deletePointsOutsideRange(workout.id, startId, endId)
+        insertPoints(updatedPoints)
+        updateWorkout(workout)
+        updateLapsForWorkout(workout.id, updatedLaps)
+    }
 }

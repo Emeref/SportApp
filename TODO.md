@@ -112,8 +112,8 @@
 - [ ] **Testy komponentów UI**:
     - [x] Weryfikacja wyświetlania wykresów i filtrowania (OverallStats).
     - [ ] **Testy ekranu szczegółów**: Weryfikacja interakcji z wykresami i mapą.
-- [ ] **Testy stabilności**:
-    - [ ] **Sprawdź działanie aplikacji na 'pauzie'**: Weryfikacja poprawnego wstrzymywania i wznawiania zliczania danych (kroki, dystans, czas).
+- [x] **Testy stabilności**:
+    - [x] **Sprawdź działanie aplikacji na 'pauzie'**: Weryfikacja poprawnego wstrzymywania i wznawiania zliczania danych (kroki, dystans, czas, kadencja, kalorie) w `WorkoutSensorActivationTest`.
 
 ### Statystyki i Wykresy
 - [x] Wykresy trendów in `OverallStatsScreen` (Vico)
@@ -186,3 +186,4 @@ Co ma się dziać:
 - [x] **Bezpieczeństwo P0, higiena sekretów i czyszczenie repozytorium (Sekcja 1 audytu)** - Usunięcie sekretów z kodu źródłowego, wyłączenie logowania `BODY` w Release, szyfrowanie AES-GCM `StravaStorage`, walidacja OAuth CSRF `state`, zawężenie `FileProvider` z sanityzacją nazw plików, limity i transakcyjność importu `.SAE`/`.GPX`, naprawa wygasania subskrypcji Play Billing, rozdzielenie `versionCode` (`10001`/`20001`) oraz usunięcie martwych plików i zależności Maps z `:wear`.
 - [x] **System 12 Feature Flag i wygaszenie Strava API (Sekcja 2 audytu)** - Plik konfiguracyjny `feature-flags.properties` z obsługą lokalnych nadpisań w `local.properties`, pełne wygaszenie Stravy (`feature.strava.enabled=false`) we wszystkich 8 punktach styku, podpięcie pozostałych 11 flag w `:mobile` i `:wear` (w tym bezpieczny powrót do `.DefaultAlias` i flaga `billing_test_unlock`) oraz testy jednostkowe i UI Compose.
 - [x] **Niezawodność danych, indeksy Room, odporność na koniec baterii i protokół synchronizacji z ACK (Sekcja 3 audytu)** - Dodano indeksy `@Index` z migracjami Room (`wear 24 -> 25`, `mobile 25 -> 26`), skrócono checkpoint treningu do `15 s`, poprawiono `batteryReceiver` (`5%` checkpoint, `<= 3%` kontrolowany zapis końcowy), wdrożono `OrphanedWorkoutRecoveryManager` z 30-minutowym oknem wznowienia pauzy, strumieniowanie JSON (`JsonWriter`/`JsonReader` + `Asset.createFromFd`), dwufazowy protokół `/workout_sync_ack`, nie-kaskadowy upsert zachowujący `workout_laps` oraz wykrywanie węzłów przez `CapabilityClient`.
+- [x] **Poprawność logiki treningowej, importów, eksportów i stanu startowego (Sekcja 4 audytu)** - Pełne przeliczanie prędkości, tempa, `bestPace1km`, kadencji, długości kroku i `workout_laps` w `trimWorkout`, obsługa czasu `>= 24h` w `LapManager`, wielowątkowy `DateTimeFormatter`, atomowa migracja historii i ustawień przy zmianie nazwy sportu, oficjalne API `exerciseRouteResult` + `ExerciseRouteRequestContract` dla tras GPS z Health Connect, spersonalizowane kalorie w `GpxImporter`, rzeczywisty profil `HealthData` w `FitExporter`, udostępnienie sportów bez GPS w `+` na `HomeScreen`, przycisk resetu dat w `OverallStatsScreen` oraz testy wielokrotnej pauzy `ACTIVE -> PAUSED -> ACTIVE`.

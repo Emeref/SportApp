@@ -1,13 +1,17 @@
 package com.example.sportapp.data.export
 
+import com.example.sportapp.data.LapManager
 import com.example.sportapp.data.db.WorkoutEntity
 import com.example.sportapp.data.db.WorkoutPointEntity
 import com.example.sportapp.data.model.BaseType
 import com.example.sportapp.data.model.WorkoutLap
+import com.example.sportapp.presentation.settings.HealthData
 import com.garmin.fit.*
 import java.util.*
 
-class FitExporter : ActivityExporter {
+class FitExporter(
+    private val healthData: HealthData = HealthData()
+) : ActivityExporter {
 
     override fun getExtension(): String = "fit"
     override fun getMimeType(): String = "application/vnd.ant.fit"
@@ -32,10 +36,23 @@ class FitExporter : ActivityExporter {
         }
         encoder.write(fileIdMesg)
 
-        // 2. User Profile
+        // 2. User Profile (from user's real HealthData instead of hardcoded Male/30)
         val userProfileMesg = UserProfileMesg().apply {
-            setGender(Gender.MALE)
-            setAge(30)
+            val fitGender = when (healthData.gender) {
+                com.example.sportapp.presentation.settings.Gender.FEMALE -> Gender.FEMALE
+                com.example.sportapp.presentation.settings.Gender.MALE -> Gender.MALE
+            }
+            setGender(fitGender)
+            setAge(healthData.age.coerceIn(1, 120).toShort())
+            if (healthData.weight > 0.0) {
+                setWeight(healthData.weight.toFloat())
+            }
+            if (healthData.height > 0.0) {
+                setHeight((healthData.height / 100.0).toFloat())
+            }
+            if (healthData.restingHR > 0) {
+                setRestingHeartRate(healthData.restingHR.coerceIn(20, 220).toShort())
+            }
         }
         encoder.write(userProfileMesg)
 
@@ -48,10 +65,22 @@ class FitExporter : ActivityExporter {
         }
         encoder.write(startEvent)
 
+        val basePointMillis = points.firstOrNull()?.let { LapManager.parseElapsedMillis(it.time) } ?: 0L
+        fun resolvePointTimestampMillis(index: Int): Long {
+            val point = points.getOrNull(index) ?: return workout.startTime + (index * 1000L)
+            val parsedOffset = LapManager.parseElapsedMillis(point.time) - basePointMillis
+            val offsetMillis = if (index == 0 || parsedOffset > 0L) {
+                parsedOffset.coerceAtLeast(0L)
+            } else {
+                index * 1000L
+            }
+            return workout.startTime + offsetMillis
+        }
+
         // 4. Records
         points.forEachIndexed { index, point ->
             val recordMesg = RecordMesg().apply {
-                val pointTime = workout.startTime + (index * 1000L)
+                val pointTime = resolvePointTimestampMillis(index)
                 setTimestamp(DateTime(Date(pointTime)))
                 
                 if (point.latitude != null && point.longitude != null) {
@@ -72,8 +101,8 @@ class FitExporter : ActivityExporter {
         if (laps.isNotEmpty()) {
             laps.forEach { lap ->
                 val lapMesg = LapMesg().apply {
-                    setStartTime(DateTime(Date(workout.startTime + (lap.startLocationIndex * 1000L))))
-                    setTimestamp(DateTime(Date(workout.startTime + (lap.endLocationIndex * 1000L))))
+                    setStartTime(DateTime(Date(resolvePointTimestampMillis(lap.startLocationIndex))))
+                    setTimestamp(DateTime(Date(resolvePointTimestampMillis(lap.endLocationIndex))))
                     setTotalElapsedTime(lap.durationMillis.toFloat() / 1000f)
                     setTotalTimerTime(lap.durationMillis.toFloat() / 1000f)
                     setTotalDistance(lap.distanceMeters.toFloat())

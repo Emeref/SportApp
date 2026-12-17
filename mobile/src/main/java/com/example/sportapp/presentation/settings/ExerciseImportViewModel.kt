@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.health.connect.client.records.ExerciseRoute
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import com.example.sportapp.data.model.BaseType
 
@@ -26,7 +27,8 @@ data class ExerciseImportUiState(
     val error: String? = null,
     val showConfirmDialog: Boolean = false,
     val importSuccess: Boolean = false,
-    val allSelected: Boolean = false
+    val allSelected: Boolean = false,
+    val pendingRouteConsentSessionId: String? = null
 )
 
 @HiltViewModel
@@ -37,6 +39,7 @@ class ExerciseImportViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(ExerciseImportUiState())
     val uiState: StateFlow<ExerciseImportUiState> = _uiState.asStateFlow()
+    private val askedRouteConsentIds = mutableSetOf<String>()
 
     init {
         loadSessions()
@@ -163,6 +166,45 @@ class ExerciseImportViewModel @Inject constructor(
     }
 
     fun confirmImport() {
+        val nextConsentNeeded = _uiState.value.sessions.firstOrNull {
+            it.isSelected && !it.alreadyImported && it.routeConsentRequired && it.hcSessionId !in askedRouteConsentIds
+        }
+        if (nextConsentNeeded != null) {
+            _uiState.update {
+                it.copy(
+                    showConfirmDialog = false,
+                    pendingRouteConsentSessionId = nextConsentNeeded.hcSessionId
+                )
+            }
+            return
+        }
+        executeConfirmedImport()
+    }
+
+    fun onRouteConsentResult(exerciseRoute: ExerciseRoute?) {
+        val sessionId = _uiState.value.pendingRouteConsentSessionId ?: return
+        askedRouteConsentIds.add(sessionId)
+        val mappedLocations = exerciseRoute?.let { ExerciseSyncUseCase.mapExerciseRoute(it) }
+
+        _uiState.update { state ->
+            val updatedSessions = state.sessions.map { s ->
+                if (s.hcSessionId == sessionId) {
+                    s.copy(
+                        routeConsentRequired = false,
+                        consentedRoute = mappedLocations
+                    )
+                } else s
+            }
+            state.copy(
+                sessions = updatedSessions,
+                pendingRouteConsentSessionId = null
+            )
+        }
+        // Check if another selected session still needs route consent; otherwise run import
+        confirmImport()
+    }
+
+    private fun executeConfirmedImport() {
         viewModelScope.launch {
             _uiState.update { it.copy(showConfirmDialog = false, isImporting = true) }
             try {
@@ -181,7 +223,10 @@ class ExerciseImportViewModel @Inject constructor(
                         }
                         
                         if (!isDuplicate) {
-                            val timeSeries = exerciseSyncUseCase.readSessionTimeSeries(session.hcSessionId)
+                            val timeSeries = exerciseSyncUseCase.readSessionTimeSeries(
+                                hcSessionId = session.hcSessionId,
+                                preConsentedRoute = session.consentedRoute
+                            )
                             workoutRepository.saveImportedSession(session, timeSeries)
                         } else {
                             Log.d("ExerciseImport", "Skipping duplicate workout at ${session.startTime}")
