@@ -665,7 +665,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
 ### SEKCJA 7 (Priorytet P2 — Domknięcie Jakości): Pełna Regresja Międzyfunkcyjna i Raport `TEST_STRATEGY.md`
 *Cel sekcji: Końcowy audyt pokrycia testami i weryfikacja krzyżowa wszystkich ścieżek użytkownika.*
 
-- [ ] **Krok 7.1: Zbiorcze testy regresji międzyfunkcyjnej i publikacja `TEST_STRATEGY.md`**
+- [x] **Krok 7.1: Zbiorcze testy regresji międzyfunkcyjnej i publikacja `TEST_STRATEGY.md`**
   - **Warunek wstępny**: Ukończone `Sekcje 1–6`.
   - **Zakres zmian**:
     1. Uzupełnić `TEST_STRATEGY.md` o macierz pokrycia wszystkich wymagań biznesowych `B1–B7`, wyniki zautomatyzowanych zestawów testowych (`:mobile:testDebugUnitTest`, `:wear:testDebugUnitTest`) oraz instrukcję wykonania checklisty sprzętowej `T1–T4`.
