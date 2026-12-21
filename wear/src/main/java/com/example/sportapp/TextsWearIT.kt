@@ -174,4 +174,14 @@ object TextsWearIT : WearTexts {
     override val STATS_WIDGET_MAX_AVG_SPEED = "Massima velocità media"
     override val RECOVERY_PAUSED_TITLE = "Allenamento in pausa"
     override val RECOVERY_PAUSED_SUBTITLE = "Riprendere o terminare e salvare?"
+
+    // Permissions
+    override val PERM_DENIED_TITLE = "Permessi mancanti"
+    override val PERM_DENIED_DESC = "Richiesto per i sensori"
+    override val PERM_REQUEST_BTN = "Concedi"
+    override val PERM_OPEN_SETTINGS = "Impostazioni"
+    override val PERM_CONTINUE_WITHOUT = "Continua senza"
+    override val PERM_LABEL_LOCATION = "GPS"
+    override val PERM_LABEL_BODY_SENSORS = "Battito"
+    override val PERM_LABEL_ACTIVITY_RECOGNITION = "Passi"
 }

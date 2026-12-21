@@ -1,7 +1,9 @@
 package com.example.sportapp.presentation.menu
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.DirectionsRun
@@ -20,27 +22,35 @@ import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.Text
 import com.example.sportapp.LocalWearTexts
 import com.example.sportapp.R
+import com.example.sportapp.presentation.components.LocalIsAmbient
+import com.example.sportapp.presentation.components.wearRotaryScroll
 import com.example.sportapp.presentation.getAppLogoRes
 
 @Composable
 fun MainMenuScreen(navController: NavHostController, activeIconTier: Int) {
     val texts = LocalWearTexts.current
+    val isAmbient = LocalIsAmbient.current
     val listState = rememberScalingLazyListState()
     ScalingLazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (isAmbient) Modifier.background(Color.Black) else Modifier)
+            .wearRotaryScroll(listState),
         state = listState,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         // Logo na górze menu
-        item {
-            Image(
-                painter = painterResource(id = getAppLogoRes(activeIconTier)),
-                contentDescription = texts.APP_LOGO_DESC,
-                modifier = Modifier
-                    .size(48.dp)
-                    .padding(bottom = 8.dp)
-            )
+        if (!isAmbient) {
+            item {
+                Image(
+                    painter = painterResource(id = getAppLogoRes(activeIconTier)),
+                    contentDescription = texts.APP_LOGO_DESC,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .padding(bottom = 8.dp)
+                )
+            }
         }
 
         item {

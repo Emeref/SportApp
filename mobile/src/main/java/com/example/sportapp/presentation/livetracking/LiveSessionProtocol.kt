@@ -1,10 +1,12 @@
 package com.example.sportapp.presentation.livetracking
 
+import androidx.annotation.Keep
 import com.example.sportapp.data.db.LiveLocationPoint
 import com.google.gson.Gson
 import com.google.gson.JsonSyntaxException
 
 /** Lekkie metryki na żywo wysyłane przez zegarek przez MessageClient (`/live_metrics`, co 3–5 s). */
+@Keep
 data class LiveMetricsPayload(
     val timestamp: Long = 0L,
     val startTime: Long = 0L,
@@ -15,6 +17,7 @@ data class LiveMetricsPayload(
 )
 
 /** Jednorazowy ślad GPS sprzed otwarcia ekranu (`/live_trace_backfill`); punkt = [lat, lon, elapsedSeconds]. */
+@Keep
 data class LiveTraceBackfillPayload(
     val startTime: Long = 0L,
     val currentElapsedSeconds: Long = 0L,

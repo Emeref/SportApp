@@ -1,5 +1,6 @@
 package com.example.sportapp.presentation.workout
 
+import androidx.annotation.Keep
 import com.example.sportapp.data.db.WorkoutPointEntity
 import com.example.sportapp.data.model.WorkoutDefinition
 import com.example.sportapp.data.model.WorkoutSensor
@@ -122,6 +123,7 @@ class LiveSubscriptionRegistry @Inject constructor() {
     }
 }
 
+@Keep
 data class LiveMetricsPayload(
     val timestamp: Long,
     val startTime: Long,
@@ -131,6 +133,7 @@ data class LiveMetricsPayload(
     val metrics: Map<String, String>
 )
 
+@Keep
 data class LiveTraceBackfillPayload(
     val startTime: Long,
     val currentElapsedSeconds: Long,

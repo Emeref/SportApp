@@ -34,6 +34,8 @@ import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.example.sportapp.LocalWearTexts
 import com.example.sportapp.config.LocalWearFeatureFlags
 import com.example.sportapp.config.WearFeatureFlagProvider
+import com.example.sportapp.presentation.components.LocalIsAmbient
+import com.example.sportapp.presentation.components.wearRotaryScroll
 import com.example.sportapp.presentation.menu.ChooseSportScreen
 import com.example.sportapp.presentation.menu.MainMenuScreen
 import com.example.sportapp.presentation.menu.StatisticsScreen
@@ -204,7 +206,8 @@ class MainActivity : ComponentActivity() {
 
             CompositionLocalProvider(
                 LocalWearTexts provides currentLanguage.texts,
-                LocalWearFeatureFlags provides featureFlagProvider.flags
+                LocalWearFeatureFlags provides featureFlagProvider.flags,
+                LocalIsAmbient provides isAmbient
             ) {
                 SportAppTheme {
                     val texts = LocalWearTexts.current
@@ -219,7 +222,7 @@ class MainActivity : ComponentActivity() {
                         if (paused != null) {
                             ScalingLazyColumn(
                                 state = recoveryListState,
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp).wearRotaryScroll(recoveryListState),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {

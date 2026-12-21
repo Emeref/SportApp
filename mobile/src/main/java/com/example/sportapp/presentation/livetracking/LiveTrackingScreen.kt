@@ -2,7 +2,10 @@ package com.example.sportapp.presentation.livetracking
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
@@ -81,14 +84,30 @@ fun LiveTrackingScreen(
     var isFullScreenMap by remember { mutableStateOf(false) }
     var showMapTypeDialog by remember { mutableStateOf(false) }
     var showStopConfirmDialog by remember { mutableStateOf(false) }
+    var continueWithoutMap by remember { mutableStateOf(false) }
 
-    val showMap = featureFlags.isMapsEnabled &&
+    val mapRequestedByDefinition = featureFlags.isMapsEnabled &&
         (activeDefinition?.sensors?.find { it.sensorId == WorkoutSensor.MAP.id }?.isRecording == true)
+
+    // Check permissions for MyLocation layer & refresh when returning from system settings
+    var hasLocationPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val showMap = mapRequestedByDefinition && hasLocationPermission && !continueWithoutMap
 
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> viewModel.setScreenVisible(true)
+                Lifecycle.Event.ON_RESUME -> {
+                    hasLocationPermission =
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                }
                 Lifecycle.Event.ON_STOP -> viewModel.setScreenVisible(false)
                 else -> Unit
             }
@@ -113,14 +132,6 @@ fun LiveTrackingScreen(
         onDispose {
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-    }
-
-    // Check permissions for MyLocation layer
-    val hasLocationPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        )
     }
 
     // Update camera when autoCenter is enabled or when map attributes change
@@ -285,6 +296,45 @@ fun LiveTrackingScreen(
                     .fillMaxSize()
                     .padding(padding)
             ) {
+                // Map Permission Denied banner (non-blocking — user can open settings or continue without map)
+                if (mapRequestedByDefinition && !hasLocationPermission && !continueWithoutMap && !isFullScreenMap) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = texts.PERM_LOCATION_DENIED_TITLE,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = texts.PERM_LOCATION_DENIED_DESC,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            data = Uri.fromParts("package", context.packageName, null)
+                                        }
+                                        runCatching { context.startActivity(intent) }
+                                    }
+                                ) {
+                                    Text(texts.PERM_OPEN_SETTINGS)
+                                }
+                                TextButton(onClick = { continueWithoutMap = true }) {
+                                    Text(texts.PERM_CONTINUE_WITHOUT_MAP)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Map Section
                 if (showMap) {
                     Box(modifier = Modifier.weight(if (isFullScreenMap) 1f else 3f)) {

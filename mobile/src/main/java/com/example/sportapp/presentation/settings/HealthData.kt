@@ -1,5 +1,8 @@
 package com.example.sportapp.presentation.settings
 
+import androidx.annotation.Keep
+
+@Keep
 data class HealthData(
     val gender: Gender = Gender.MALE,
     val age: Int = 40,
@@ -11,6 +14,7 @@ data class HealthData(
     val vo2Max: Double? = null
 )
 
+@Keep
 enum class Gender {
     MALE, FEMALE;
     

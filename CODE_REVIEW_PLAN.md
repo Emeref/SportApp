@@ -631,7 +631,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
 ### SEKCJA 6 (Priorytet P2 — Jakość Produkcyjna i Wear OS UX): Uprawnienia, Ergonomia Zegarka oraz Minifikacja R8/ProGuard
 *Cel sekcji: Pełna zgodność ze wszystkimi zasadami `AGENTS.md` i wymogami Google Play dla Wear OS oraz bezpieczne włączenie minifikacji R8.*
 
-- [ ] **Krok 6.1: Czytelna obsługa stanu „Brak uprawnień" (Permission Denied) przed startem aktywności na Wear OS i Mobile**
+- [x] **Krok 6.1: Czytelna obsługa stanu „Brak uprawnień" (Permission Denied) przed startem aktywności na Wear OS i Mobile**
   - **Warunek wstępny**: Ukończona `Sekcja 5`.
   - **Rozwiązywane problemy**: `[BUG-08]` (część 1) oraz `TODO.md:12`
   - **Zakres zmian**:
@@ -640,7 +640,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
     3. Dodać `WearPermissionDeniedUiTest.kt`.
   - **Weryfikacja (DoD)**: `./gradlew assembleDebug testDebugUnitTest`
 
-- [ ] **Krok 6.2: Ergonomia Wear OS (`ScalingLazyColumn`, Rotary, `Ambient Mode`, lokalizacja powiadomień/Tile, jasne oznaczenie `MAP` jako zapisu trasy na telefon i komplikacja tarczy)**
+- [x] **Krok 6.2: Ergonomia Wear OS (`ScalingLazyColumn`, Rotary, `Ambient Mode`, lokalizacja powiadomień/Tile, jasne oznaczenie `MAP` jako zapisu trasy na telefon i komplikacja tarczy)**
   - **Warunek wstępny**: Ukończony `Krok 6.1`.
   - **Rozwiązywane problemy**: `[BUG-08]` (część 2–6)
   - **Zakres zmian**:
@@ -651,7 +651,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
     5. Zastąpić szablonowe dni tygodnia w `MainComplicationService` rzeczywistą liczbą treningów / dystansem tygodnia z bazy Room (lub wyłączyć usługę domyślną flagą `feature.wear_tiles_complications.enabled` do czasu decyzji produktowej).
   - **Weryfikacja (DoD)**: `./gradlew assembleDebug testDebugUnitTest`
 
-- [ ] **Krok 6.3: Adnotacje `@Keep`/`@SerializedName`, kompletne reguły `proguard-rules.pro` i włączenie `isMinifyEnabled = true` + `isShrinkResources = true` dla Release**
+- [x] **Krok 6.3: Adnotacje `@Keep`/`@SerializedName`, kompletne reguły `proguard-rules.pro` i włączenie `isMinifyEnabled = true` + `isShrinkResources = true` dla Release**
   - **Warunek wstępny**: Ukończony `Krok 6.2`.
   - **Rozwiązywane problemy**: `[SEC-08]`
   - **Zakres zmian**:

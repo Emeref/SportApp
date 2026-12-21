@@ -1,5 +1,7 @@
 package com.example.sportapp.data.strava.api
 
+import androidx.annotation.Keep
+import com.google.gson.annotations.SerializedName
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.Response
@@ -19,8 +21,9 @@ interface StravaUploadApi {
     ): Response<StravaUploadResponse>
 }
 
+@Keep
 data class StravaUploadResponse(
-    val id: Long,
-    val status: String,
-    val error: String?
+    @SerializedName("id") val id: Long,
+    @SerializedName("status") val status: String,
+    @SerializedName("error") val error: String?
 )

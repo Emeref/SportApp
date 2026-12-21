@@ -1,11 +1,13 @@
 package com.example.sportapp.data.db
 
+import androidx.annotation.Keep
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.ColumnInfo
 import com.example.sportapp.data.model.BaseType
 
+@Keep
 @Entity(
     tableName = "workouts",
     indices = [
@@ -58,6 +60,7 @@ data class WorkoutEntity(
     val destinationLongitude: Double? = null
 )
 
+@Keep
 @Entity(
     tableName = "workout_points",
     indices = [

@@ -632,4 +632,11 @@ object TextsMobilePT : MobileTexts {
     override val LIVE_TRACKING_ACTION_STOP = "Terminar treino"
     override val LIVE_TRACKING_STOP_CONFIRM_TITLE = "Terminar treino?"
     override val LIVE_TRACKING_STOP_CONFIRM_DESC = "O treino será terminado e guardado no relógio."
+
+    // Permissions & MAP phone-only clarification (Krok 6.1, 6.2)
+    override val PERM_LOCATION_DENIED_TITLE = "Permissão de localização negada"
+    override val PERM_LOCATION_DENIED_DESC = "Ative a localização nas definições para mostrar o mapa em tempo real e gravar o percurso GPS."
+    override val PERM_OPEN_SETTINGS = "Abrir definições"
+    override val PERM_CONTINUE_WITHOUT_MAP = "Continuar sem mapa"
+    override val DEF_MAP_PHONE_ONLY_NOTE = "Apenas gravação GPS e mapa no telemóvel (nunca no relógio)."
 }

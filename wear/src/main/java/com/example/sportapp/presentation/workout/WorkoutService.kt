@@ -18,6 +18,7 @@ import androidx.wear.ongoing.OngoingActivity
 import androidx.wear.ongoing.Status
 import com.example.sportapp.R
 import com.example.sportapp.TextsWearPL
+import com.example.sportapp.WearTexts
 import com.example.sportapp.config.WearFeatureFlagProvider
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutDefinitionDao
@@ -29,6 +30,7 @@ import com.example.sportapp.data.model.getLocalizedActivityName
 import com.example.sportapp.presentation.sensors.*
 import com.example.sportapp.presentation.settings.HealthData
 import com.example.sportapp.presentation.settings.ScreenBehavior
+import com.example.sportapp.presentation.settings.SettingsManager
 import com.google.android.gms.location.*
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
@@ -37,6 +39,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import java.util.*
 import javax.inject.Inject
@@ -64,6 +67,7 @@ class WorkoutService : Service(), SensorEventListener {
     @Inject lateinit var wearFeatureFlagProvider: WearFeatureFlagProvider
     @Inject lateinit var activeWorkoutSessionStore: ActiveWorkoutSessionStore
     @Inject lateinit var liveSubscriptionRegistry: LiveSubscriptionRegistry
+    @Inject lateinit var settingsManager: SettingsManager
 
     private val binder = LocalBinder()
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -98,8 +102,9 @@ class WorkoutService : Service(), SensorEventListener {
     private var altitude: Double? = null
     private var pressureValue = 0.0
     private var healthData: HealthData? = null
+    @Volatile private var activeTexts: WearTexts = TextsWearPL
     private var sportDefinition: WorkoutDefinition? = null
-    private var fallbackActivityName: String = TextsWearPL.GEN_ACTIVITY
+    private var fallbackActivityName: String = ""
     private var totalCaloriesAcc = 0.0
     
     private val pointsList = mutableListOf<WorkoutPointEntity>()
@@ -195,12 +200,14 @@ class WorkoutService : Service(), SensorEventListener {
 
                 val definitionId = intent.getLongExtra(EXTRA_DEFINITION_ID, -1L)
                 currentDefinitionId = definitionId
-                fallbackActivityName = intent.getStringExtra(EXTRA_ACTIVITY_NAME) ?: TextsWearPL.GEN_ACTIVITY
+                val explicitActivityName = intent.getStringExtra(EXTRA_ACTIVITY_NAME)
                 val hDataJson = intent.getStringExtra(EXTRA_HEALTH_DATA_JSON)
                 val hData = if (hDataJson != null) gson.fromJson(hDataJson, HealthData::class.java) else HealthData()
 
                 serviceScope.launch {
                     try {
+                        activeTexts = runCatching { settingsManager.settingsFlow.first().language.texts }.getOrDefault(TextsWearPL)
+                        fallbackActivityName = explicitActivityName ?: activeTexts.GEN_ACTIVITY
                         val definition = if (definitionId != -1L) workoutDefinitionDao.getDefinitionById(definitionId) else null
                         sportDefinition = definition
                         startTimeMillis = System.currentTimeMillis()
@@ -254,6 +261,7 @@ class WorkoutService : Service(), SensorEventListener {
 
                 serviceScope.launch {
                     try {
+                        activeTexts = runCatching { settingsManager.settingsFlow.first().language.texts }.getOrDefault(TextsWearPL)
                         val existingWorkout = workoutDao.getWorkoutById(recoveredWorkoutId)
                         if (existingWorkout == null || existingWorkout.isFinished) {
                             activeWorkoutSessionStore.clearSession()
@@ -384,7 +392,7 @@ class WorkoutService : Service(), SensorEventListener {
             .setTouchIntent(pendingIntent)
             .setStatus(
                 Status.Builder()
-                    .addPart("name", Status.TextPart(getLocalizedActivityName(sportDefinition?.name ?: fallbackActivityName, TextsWearPL)))
+                    .addPart("name", Status.TextPart(getLocalizedActivityName(sportDefinition?.name ?: fallbackActivityName.ifBlank { activeTexts.GEN_ACTIVITY }, activeTexts)))
                     .build()
             )
             .build()
@@ -861,8 +869,8 @@ class WorkoutService : Service(), SensorEventListener {
         val pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getLocalizedActivityName(sportDefinition?.name ?: fallbackActivityName, TextsWearPL))
-            .setContentText("${TextsWearPL.SUMMARY_DURATION}: ${formatTime(totalSeconds)}")
+            .setContentTitle(getLocalizedActivityName(sportDefinition?.name ?: fallbackActivityName.ifBlank { activeTexts.GEN_ACTIVITY }, activeTexts))
+            .setContentText("${activeTexts.SUMMARY_DURATION}: ${formatTime(totalSeconds)}")
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentIntent(pendingIntent)
             .setOngoing(true)

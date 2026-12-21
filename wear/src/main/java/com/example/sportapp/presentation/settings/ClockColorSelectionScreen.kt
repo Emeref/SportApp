@@ -15,6 +15,7 @@ import androidx.wear.compose.material.RadioButton
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.ToggleChip
 import com.example.sportapp.LocalWearTexts
+import com.example.sportapp.presentation.components.wearRotaryScroll
 
 @Composable
 fun ClockColorSelectionScreen(selectedColor: Color?, onColorSelected: (Color?) -> Unit) {
@@ -31,7 +32,7 @@ fun ClockColorSelectionScreen(selectedColor: Color?, onColorSelected: (Color?) -
     )
 
     ScalingLazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().wearRotaryScroll(listState),
         state = listState,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

@@ -174,4 +174,14 @@ object TextsWearEN : WearTexts {
     override val STATS_WIDGET_MAX_AVG_SPEED = "Max avg speed"
     override val RECOVERY_PAUSED_TITLE = "Paused workout"
     override val RECOVERY_PAUSED_SUBTITLE = "Resume or finish and save?"
+
+    // Permissions
+    override val PERM_DENIED_TITLE = "Missing permissions"
+    override val PERM_DENIED_DESC = "Required for sensors"
+    override val PERM_REQUEST_BTN = "Grant permissions"
+    override val PERM_OPEN_SETTINGS = "Settings"
+    override val PERM_CONTINUE_WITHOUT = "Continue without"
+    override val PERM_LABEL_LOCATION = "GPS"
+    override val PERM_LABEL_BODY_SENSORS = "Heart rate"
+    override val PERM_LABEL_ACTIVITY_RECOGNITION = "Steps"
 }

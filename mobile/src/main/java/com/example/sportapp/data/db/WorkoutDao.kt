@@ -1,5 +1,6 @@
 package com.example.sportapp.data.db
 
+import androidx.annotation.Keep
 import androidx.room.*
 import com.example.sportapp.data.model.WorkoutLap
 import kotlinx.coroutines.flow.Flow
@@ -265,6 +266,7 @@ interface WorkoutDao {
     fun getPeriodStatsAggregateFlow(since: Long): Flow<PeriodStatsAggregate>
 }
 
+@Keep
 data class PeriodStatsAggregate(
     val count: Int,
     val totalDuration: Long,
