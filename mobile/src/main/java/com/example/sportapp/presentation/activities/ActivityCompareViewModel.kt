@@ -16,6 +16,8 @@ import com.example.sportapp.presentation.settings.MobileSettingsState
 import com.example.sportapp.presentation.stats.ActivityDetailSettings
 import com.example.sportapp.presentation.stats.ActivityDetailSettingsManager
 import com.example.sportapp.presentation.stats.HeartRateMath
+import com.example.sportapp.presentation.stats.IndexedPoint
+import com.example.sportapp.presentation.stats.LttbDownsampler
 import com.patrykandpatrick.vico.core.entry.ChartEntryModelProducer
 import com.patrykandpatrick.vico.core.entry.entryOf
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -35,12 +37,17 @@ class ActivityCompareViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
-    private val id1: Long = (savedStateHandle.get<String>("id1")?.toLongOrNull())
-        ?: (savedStateHandle.get<Long>("id1"))
-        ?: -1L
-    private val id2: Long = (savedStateHandle.get<String>("id2")?.toLongOrNull())
-        ?: (savedStateHandle.get<Long>("id2"))
-        ?: -1L
+    private val id1: Long = readActivityId(savedStateHandle, "id1")
+    private val id2: Long = readActivityId(savedStateHandle, "id2")
+
+    private fun readActivityId(savedStateHandle: SavedStateHandle, key: String): Long {
+        return when (val raw = savedStateHandle.get<Any>(key)) {
+            is Long -> raw
+            is Number -> raw.toLong()
+            is String -> raw.toLongOrNull() ?: -1L
+            else -> -1L
+        }
+    }
 
     private val settingsManager = ActivityDetailSettingsManager(context)
 
@@ -149,9 +156,11 @@ class ActivityCompareViewModel @Inject constructor(
                                 }
                             } else points
 
-                            return base.mapIndexedNotNull { index, value ->
-                                if (value == null || value.isNaN()) null else entryOf(index, value)
+                            val indexed = base.mapIndexedNotNull { index, value ->
+                                if (value == null || value.isNaN()) null else IndexedPoint(index, value)
                             }
+                            return LttbDownsampler.downsample(indexed, LttbDownsampler.DEFAULT_MAX_POINTS)
+                                .map { pt -> entryOf(pt.index, pt.value) }
                         }
                         results[id] = listOf(mapPoints(c1), mapPoints(c2))
                     }

@@ -129,12 +129,26 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `3-value BVA on isFreshLiveWorkoutTimestamp rejects stale or zero timestamps older than 60s`() {
+    fun `3-value BVA on isFreshLiveWorkoutTimestamp accepts transition-only session state up to 12h`() {
         val now = 1_702_000_000_000L
+        val maxAge = HomeViewModel.LIVE_DATA_MAX_AGE_MS
+        assertEquals(12L * 60L * 60L * 1000L, maxAge)
         assertFalse(HomeViewModel.isFreshLiveWorkoutTimestamp(0L, nowMillis = now))
-        assertTrue(HomeViewModel.isFreshLiveWorkoutTimestamp(now - 59_999L, nowMillis = now))
-        assertTrue(HomeViewModel.isFreshLiveWorkoutTimestamp(now - 60_000L, nowMillis = now))
-        assertFalse(HomeViewModel.isFreshLiveWorkoutTimestamp(now - 60_001L, nowMillis = now))
+        assertTrue(HomeViewModel.isFreshLiveWorkoutTimestamp(now - (maxAge - 1), nowMillis = now))
+        assertTrue(HomeViewModel.isFreshLiveWorkoutTimestamp(now - maxAge, nowMillis = now))
+        assertFalse(HomeViewModel.isFreshLiveWorkoutTimestamp(now - (maxAge + 1), nowMillis = now))
+        // Stan START sprzed 1 h (bez ci\u0105g\u0142ego 1 Hz) nadal jest aktywn\u0105 sesj\u0105
+        assertTrue(HomeViewModel.isFreshLiveWorkoutTimestamp(now - 3_600_000L, nowMillis = now))
+    }
+
+    @Test
+    fun `active session banner timeout counts down from state age and never drops below 60s`() {
+        val now = 1_702_000_000_000L
+        val maxAge = HomeViewModel.LIVE_DATA_MAX_AGE_MS
+        assertEquals(maxAge, HomeViewModel.resolveActiveSessionTimeoutMs(now, nowMillis = now))
+        assertEquals(maxAge - 3_600_000L, HomeViewModel.resolveActiveSessionTimeoutMs(now - 3_600_000L, nowMillis = now))
+        assertEquals(60_000L, HomeViewModel.resolveActiveSessionTimeoutMs(now - maxAge, nowMillis = now))
+        assertEquals(maxAge, HomeViewModel.resolveActiveSessionTimeoutMs(0L, nowMillis = now))
     }
 
     @Test

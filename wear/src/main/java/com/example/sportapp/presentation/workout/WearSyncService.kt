@@ -55,6 +55,9 @@ class WearSyncService : WearableListenerService() {
     @Inject
     lateinit var orphanedWorkoutRecoveryManager: OrphanedWorkoutRecoveryManager
 
+    @Inject
+    lateinit var liveSubscriptionRegistry: LiveSubscriptionRegistry
+
     private val gson = Gson()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -101,6 +104,29 @@ class WearSyncService : WearableListenerService() {
                 } catch (e: Exception) {
                     Log.e("WearSyncService", "Failed to parse delete_workout message", e)
                 }
+            }
+            LiveMetricsCodec.PATH_SUBSCRIBE_LIVE -> {
+                if (!wearFeatureFlagProvider.isLiveTrackingEnabled) return
+                val requestBackfill = String(messageEvent.data, Charsets.UTF_8) == "1"
+                liveSubscriptionRegistry.subscribe(
+                    nodeId = messageEvent.sourceNodeId,
+                    nowMillis = System.currentTimeMillis(),
+                    requestBackfill = requestBackfill
+                )
+            }
+            LiveMetricsCodec.PATH_UNSUBSCRIBE_LIVE -> {
+                liveSubscriptionRegistry.unsubscribe(messageEvent.sourceNodeId)
+            }
+            LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY, LiveMetricsCodec.PATH_STOP_ACTIVITY -> {
+                if (!wearFeatureFlagProvider.isLiveTrackingEnabled) return
+                val action = resolveRemoteControlAction(messageEvent.path, WorkoutService.isSessionInMemory()) ?: run {
+                    Log.d("WearSyncService", "Ignoring remote ${messageEvent.path}: no active workout session")
+                    return
+                }
+                // Usługa jest już uruchomiona jako foreground, więc startService nie narusza limitów startu w tle
+                runCatching {
+                    startService(Intent(this, WorkoutService::class.java).apply { this.action = action })
+                }.onFailure { Log.e("WearSyncService", "Failed to forward remote control ${messageEvent.path}", it) }
             }
             "/start_activity" -> {
                 if (!wearFeatureFlagProvider.isLiveTrackingEnabled) return
@@ -285,6 +311,15 @@ class WearSyncService : WearableListenerService() {
     }
 
     companion object {
+        internal fun resolveRemoteControlAction(path: String, isSessionActive: Boolean): String? {
+            if (!isSessionActive) return null
+            return when (path) {
+                LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY -> WorkoutService.ACTION_PAUSE_RESUME
+                LiveMetricsCodec.PATH_STOP_ACTIVITY -> WorkoutService.ACTION_STOP
+                else -> null
+            }
+        }
+
         internal fun parseAckMessagePayload(payload: String): Triple<Long, Long, String?>? {
             val parts = payload.split("|", limit = 3)
             val wearId = parts.getOrNull(0)?.toLongOrNull() ?: return null

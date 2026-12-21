@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +38,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.config.LocalFeatureFlags
 import com.example.sportapp.data.model.WorkoutSensor
@@ -71,11 +76,35 @@ fun LiveTrackingScreen(
     val mobileSettings by viewModel.mobileSettings.collectAsState()
 
     val cameraPositionState = rememberCameraPositionState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val lifecycleOwner = LocalLifecycleOwner.current
     var isFullScreenMap by remember { mutableStateOf(false) }
     var showMapTypeDialog by remember { mutableStateOf(false) }
+    var showStopConfirmDialog by remember { mutableStateOf(false) }
 
     val showMap = featureFlags.isMapsEnabled &&
         (activeDefinition?.sensors?.find { it.sensorId == WorkoutSensor.MAP.id }?.isRecording == true)
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.setScreenVisible(true)
+                Lifecycle.Event.ON_STOP -> viewModel.setScreenVisible(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.setScreenVisible(false)
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.remoteControlError.collect {
+            snackbarHostState.showSnackbar(texts.ERROR_NO_WATCH_CONNECTED)
+        }
+    }
 
     // Keep Screen On
     val activity = context as? Activity
@@ -152,8 +181,33 @@ fun LiveTrackingScreen(
         )
     }
 
+    if (showStopConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showStopConfirmDialog = false },
+            title = { Text(texts.LIVE_TRACKING_STOP_CONFIRM_TITLE) },
+            text = { Text(texts.LIVE_TRACKING_STOP_CONFIRM_DESC) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showStopConfirmDialog = false
+                        viewModel.stopOnWatch()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(texts.LIVE_TRACKING_BTN_FINISH)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopConfirmDialog = false }) {
+                    Text(texts.SETTINGS_CANCEL)
+                }
+            }
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
                     title = { 
@@ -195,12 +249,28 @@ fun LiveTrackingScreen(
                         if (!isFullScreenMap) {
                             Text(
                                 text = formattedDuration,
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                                 textAlign = TextAlign.End,
-                                modifier = Modifier.widthIn(min = 90.dp).padding(end = 8.dp)
+                                modifier = Modifier.padding(end = 4.dp)
                             )
+
+                            if (!isFinished) {
+                                IconButton(onClick = { viewModel.togglePauseOnWatch() }) {
+                                    Icon(
+                                        imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                        contentDescription = if (isPaused) texts.LIVE_TRACKING_ACTION_RESUME else texts.LIVE_TRACKING_ACTION_PAUSE
+                                    )
+                                }
+                                IconButton(onClick = { showStopConfirmDialog = true }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Stop,
+                                        contentDescription = texts.LIVE_TRACKING_ACTION_STOP,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
                             
                             IconButton(onClick = { viewModel.setLocked(true) }) {
                                 Icon(Icons.Default.Lock, contentDescription = texts.LIVE_TRACKING_LOCK)
@@ -369,50 +439,98 @@ fun LiveTrackingScreen(
                                 Text(texts.LIVE_TRACKING_WAITING_FOR_WATCH, style = MaterialTheme.typography.bodyMedium)
                             }
                         } else {
-                            // BPM is only excluded from widgets if we show it on the map overlay
-                            val activeWidgets = activeDefinition?.sensors?.filter { 
-                                it.isVisible && (it.sensorId != "bpm" || !showMap) && it.sensorId != "map"
+                            // BPM is only excluded from widgets when displayed on the map overlay
+                            val activeWidgets = activeDefinition?.sensors?.filter {
+                                it.isVisible && (it.sensorId != WorkoutSensor.HEART_RATE.id || !showMap) && it.sensorId != WorkoutSensor.MAP.id
                             } ?: emptyList()
-                            
-                            val displayWidgets = if (showMap) activeWidgets.take(4) else activeWidgets
-                            
-                            Column(
-                                modifier = if (!showMap) Modifier.verticalScroll(rememberScrollState()) else Modifier,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+
+                            val widgetPairs: List<Pair<String, String>> = if (
+                                activeWidgets.isEmpty() && (activeDefinition?.sensors?.any { it.isVisible } != true)
                             ) {
-                                if (displayWidgets.isEmpty() && (activeDefinition?.sensors?.filter { it.isVisible }?.isEmpty() != false)) {
-                                    val keys = sensorData.keys.filter { it !in listOf("duration", "timestamp", "definitionId", "isFinished", "startTime", "status", "bpm") }.let { if (showMap) it.take(4) else it }
-                                    keys.chunked(2).forEach { rowKeys ->
-                                        Row(
-                                            modifier = if (showMap) Modifier.weight(1f) else Modifier.height(110.dp), 
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            rowKeys.forEach { key ->
-                                                StatWidget(
-                                                    label = texts.getSensorLabel(key),
-                                                    value = sensorData[key] ?: "--",
-                                                    modifier = Modifier.weight(1f)
-                                                )
+                                sensorData.keys
+                                    .filter { it !in LiveSessionProtocol.METADATA_KEYS && (!showMap || it != WorkoutSensor.HEART_RATE.id) }
+                                    .map { key -> texts.getSensorLabel(key) to (sensorData[key] ?: "--") }
+                            } else {
+                                activeWidgets.map { config ->
+                                    texts.getSensorLabel(config.sensorId) to (sensorData[config.sensorId] ?: "--")
+                                }
+                            }
+
+                            if (showMap) {
+                                val pages = widgetPairs.chunked(4)
+                                if (pages.isNotEmpty()) {
+                                    val pagerState = rememberPagerState(pageCount = { pages.size })
+                                    Column(modifier = Modifier.fillMaxSize()) {
+                                        HorizontalPager(
+                                            state = pagerState,
+                                            modifier = Modifier.weight(1f).fillMaxWidth()
+                                        ) { pageIdx ->
+                                            Column(
+                                                modifier = Modifier.fillMaxSize(),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                pages[pageIdx].chunked(2).forEach { rowPairs ->
+                                                    Row(
+                                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        rowPairs.forEach { (label, value) ->
+                                                            StatWidget(
+                                                                label = label,
+                                                                value = value,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        if (rowPairs.size == 1) {
+                                                            Spacer(modifier = Modifier.weight(1f))
+                                                        }
+                                                    }
+                                                }
                                             }
-                                            if (rowKeys.size == 1) {
-                                                Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                        if (pages.size > 1) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 4.dp),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                repeat(pages.size) { index ->
+                                                    val color = if (pagerState.currentPage == index) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .padding(horizontal = 3.dp)
+                                                            .size(6.dp)
+                                                            .background(color, CircleShape)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
-                                } else {
-                                    displayWidgets.chunked(2).forEach { rowWidgets ->
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    widgetPairs.chunked(2).forEach { rowPairs ->
                                         Row(
-                                            modifier = if (showMap) Modifier.weight(1f) else Modifier.height(110.dp),
+                                            modifier = Modifier.height(110.dp).fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            rowWidgets.forEach { config ->
+                                            rowPairs.forEach { (label, value) ->
                                                 StatWidget(
-                                                    label = texts.getSensorLabel(config.sensorId),
-                                                    value = sensorData[config.sensorId] ?: "--",
+                                                    label = label,
+                                                    value = value,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }
-                                            if (rowWidgets.size == 1) {
+                                            if (rowPairs.size == 1) {
                                                 Spacer(modifier = Modifier.weight(1f))
                                             }
                                         }

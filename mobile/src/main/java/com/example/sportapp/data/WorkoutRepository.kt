@@ -301,21 +301,59 @@ class WorkoutRepository @Inject constructor(
         period: ReportingPeriod,
         customDays: Int
     ): Map<String, Any> = withContext(Dispatchers.IO) {
+        val since = resolvePeriodStartMillis(period, customDays)
+        mapPeriodAggregateToStatsMap(workoutDao.getPeriodStatsAggregate(since))
+    }
+
+    override fun getStatsForPeriodFlow(
+        period: ReportingPeriod,
+        customDays: Int
+    ): Flow<Map<String, Any>> {
+        val since = resolvePeriodStartMillis(period, customDays)
+        return workoutDao.getPeriodStatsAggregateFlow(since).map(::mapPeriodAggregateToStatsMap)
+    }
+
+    private fun resolvePeriodStartMillis(period: ReportingPeriod, customDays: Int): Long {
         val calendar = Calendar.getInstance()
         when (period) {
             ReportingPeriod.TODAY -> {
                 calendar.set(Calendar.HOUR_OF_DAY, 0)
                 calendar.set(Calendar.MINUTE, 0)
                 calendar.set(Calendar.SECOND, 0)
+                calendar.set(Calendar.MILLISECOND, 0)
             }
             ReportingPeriod.WEEK -> calendar.add(Calendar.DAY_OF_YEAR, -7)
             ReportingPeriod.MONTH -> calendar.add(Calendar.MONTH, -1)
             ReportingPeriod.YEAR -> calendar.add(Calendar.YEAR, -1)
             ReportingPeriod.CUSTOM -> calendar.add(Calendar.DAY_OF_YEAR, -customDays)
         }
-        val since = calendar.timeInMillis
-        val workouts = workoutDao.getWorkoutsSince(since)
-        calculateStats(workouts, null, null, null)
+        return calendar.timeInMillis
+    }
+
+    private fun mapPeriodAggregateToStatsMap(agg: com.example.sportapp.data.db.PeriodStatsAggregate): Map<String, Any> {
+        return mapOf(
+            "count" to agg.count,
+            "totalWorkouts" to agg.count,
+            "totalDuration" to agg.totalDuration,
+            "totalDistance" to (agg.totalDistanceGps + agg.totalDistanceSteps),
+            "distanceGpsM" to agg.totalDistanceGps,
+            "distanceStepsM" to agg.totalDistanceSteps,
+            "calories" to agg.totalCalories,
+            "totalCalories" to agg.totalCalories,
+            "steps" to agg.totalSteps,
+            "ascent" to agg.totalAscent,
+            "descent" to agg.totalDescent,
+            "avgBpm" to agg.avgBpm,
+            "avg_cadence" to agg.avgCadence,
+            "max_speed" to agg.maxSpeed,
+            "max_altitude" to agg.maxAltitude,
+            "max_elevation_gain" to agg.maxElevationGain,
+            "max_distance" to agg.maxDistance,
+            "max_duration" to agg.maxDuration,
+            "max_calories" to agg.maxCalories,
+            "max_avg_cadence" to agg.maxAvgCadence,
+            "max_avg_speed" to agg.maxAvgSpeed
+        )
     }
 
     private fun calculateStats(

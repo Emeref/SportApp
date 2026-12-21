@@ -391,7 +391,7 @@ fun ActivityDetailScreen(
                         Spacer(modifier = Modifier.height(16.dp))
                     }
 
-                    items(settings.visibleCharts.filter { it.isEnabled }) { widget ->
+                    items(settings.visibleCharts.filter { it.isEnabled }, key = { it.id }) { widget ->
                         when (widget.id) {
                             "map" -> {
                                 if (featureFlags.isMapsEnabled && data.route.isNotEmpty()) {
@@ -755,6 +755,14 @@ fun MapSection(
         }
     }
 
+    val renderedRoute = remember(data.route) { LttbDownsampler.decimatePolyline(data.route) }
+    val finishFlagBitmap = remember(context) {
+        val raw = BitmapFactory.decodeResource(context.resources, R.drawable.finish_flag)
+        val scaled = Bitmap.createScaledBitmap(raw, 100, 100, true)
+        if (scaled !== raw) raw.recycle()
+        scaled
+    }
+
     Box(modifier = Modifier.fillMaxWidth().height(250.dp).padding(horizontal = 16.dp).clip(RoundedCornerShape(12.dp))) {
         GoogleMap(
             modifier = Modifier.fillMaxSize(),
@@ -771,13 +779,9 @@ fun MapSection(
             onMapClick = { onMapClick() }
         ) {
             val startIcon = remember { BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN) }
-            val finishIcon = remember {
-                val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.finish_flag)
-                val scaled = Bitmap.createScaledBitmap(bitmap, 100, 100, true)
-                BitmapDescriptorFactory.fromBitmap(scaled)
-            }
+            val finishIcon = remember(finishFlagBitmap) { BitmapDescriptorFactory.fromBitmap(finishFlagBitmap) }
 
-            Polyline(points = data.route, color = Color(settings.trackColor), width = 10f)
+            Polyline(points = renderedRoute, color = Color(settings.trackColor), width = 10f)
             
             if (data.route.isNotEmpty()) {
                 Marker(
@@ -906,6 +910,14 @@ fun FullScreenMap(
         }
     }
 
+    val renderedRoute = remember(data.route) { LttbDownsampler.decimatePolyline(data.route) }
+    val finishFlagBitmap = remember(context) {
+        val raw = BitmapFactory.decodeResource(context.resources, R.drawable.finish_flag)
+        val scaled = Bitmap.createScaledBitmap(raw, 100, 100, true)
+        if (scaled !== raw) raw.recycle()
+        scaled
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GoogleMap(
             modifier = Modifier.fillMaxSize(),
@@ -921,13 +933,9 @@ fun FullScreenMap(
             ),
         ) {
             val startIcon = remember { BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN) }
-            val finishIcon = remember {
-                val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.finish_flag)
-                val scaled = Bitmap.createScaledBitmap(bitmap, 100, 100, true)
-                BitmapDescriptorFactory.fromBitmap(scaled)
-            }
+            val finishIcon = remember(finishFlagBitmap) { BitmapDescriptorFactory.fromBitmap(finishFlagBitmap) }
 
-            Polyline(points = data.route, color = Color(settings.trackColor), width = 10f)
+            Polyline(points = renderedRoute, color = Color(settings.trackColor), width = 10f)
 
             if (data.route.isNotEmpty()) {
                 Marker(

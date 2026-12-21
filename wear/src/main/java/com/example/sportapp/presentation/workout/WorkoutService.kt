@@ -63,6 +63,7 @@ class WorkoutService : Service(), SensorEventListener {
     @Inject lateinit var altitudeManager: AltitudeManager
     @Inject lateinit var wearFeatureFlagProvider: WearFeatureFlagProvider
     @Inject lateinit var activeWorkoutSessionStore: ActiveWorkoutSessionStore
+    @Inject lateinit var liveSubscriptionRegistry: LiveSubscriptionRegistry
 
     private val binder = LocalBinder()
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -106,6 +107,10 @@ class WorkoutService : Service(), SensorEventListener {
     private var timerJob: Job? = null
     private var autosaveJob: Job? = null
     private var locationCallback: LocationCallback? = null
+    private var requiredHardware: RequiredWorkoutHardware = WorkoutHardwarePlanner.resolve(null)
+    private var gpsMode: WatchGpsMode = WatchGpsMode.OFF
+    private var gpsPauseShutdownJob: Job? = null
+    private var gpsAltitudeCalibrated = false
 
     private val batteryReceiver = object : BroadcastReceiver() {
         private var lastTriggeredLevel = -1
@@ -354,10 +359,14 @@ class WorkoutService : Service(), SensorEventListener {
         
         setupOngoingActivity()
         
+        requiredHardware = WorkoutHardwarePlanner.resolve(sportDefinition)
+        gpsAltitudeCalibrated = false
         registerSensors()
         startTimer()
         startAutosave()
-        startLocationUpdates()
+        if (requiredHardware.gps) {
+            applyGpsMode(WatchGpsMode.ACTIVE_HIGH_ACCURACY)
+        }
         updateState(null)
         sendLiveData(null)
     }
@@ -401,6 +410,7 @@ class WorkoutService : Service(), SensorEventListener {
             speedKmH = 0f
         }
         updateInMemorySessionState(status, currentWorkoutId, currentDefinitionId)
+        updateGpsForPauseState(wasActive)
         updateNotification()
         updateState(existingPointsFallback())
         sendLiveData(_workoutState.value.lastPoint)
@@ -432,7 +442,8 @@ class WorkoutService : Service(), SensorEventListener {
         isStartingOrResuming = false
         updateInMemorySessionState(WorkoutStatus.IDLE, -1L, -1L)
         unregisterSensors()
-        locationCallback?.let { fusedLocationClient.removeLocationUpdates(it) }
+        applyGpsMode(WatchGpsMode.OFF)
+        liveSubscriptionRegistry.clear()
         wakeLock?.let { if (it.isHeld) it.release() }
         
         // Priorytetowe usunięcie Ongoing Activity i powiadomienia
@@ -532,14 +543,21 @@ class WorkoutService : Service(), SensorEventListener {
     }
 
     private fun registerSensors() {
-        sensorManager.getDefaultSensor(Sensor.TYPE_HEART_RATE)?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+        // Selektywne włączanie sensorów sprzętowych wyłącznie dla zapisywanych metryk sportu (PERF-02)
+        if (requiredHardware.heartRate) {
+            sensorManager.getDefaultSensor(Sensor.TYPE_HEART_RATE)?.let {
+                sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            }
         }
-        sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+        if (requiredHardware.stepCounter) {
+            sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)?.let {
+                sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            }
         }
-        sensorManager.getDefaultSensor(Sensor.TYPE_PRESSURE)?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+        if (requiredHardware.pressure) {
+            sensorManager.getDefaultSensor(Sensor.TYPE_PRESSURE)?.let {
+                sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            }
         }
     }
 
@@ -550,8 +568,9 @@ class WorkoutService : Service(), SensorEventListener {
     private fun startTimer() {
         timerJob = serviceScope.launch {
             var lastNotificationUpdateMillis = 0L
-            var lastLiveDataUpdateMillis = 0L
+            var lastLiveMetricsMillis = 0L
             while (isActive) {
+                serveLiveBackfillRequests()
                 if (status == WorkoutStatus.ACTIVE) {
                     delay(1000)
                     if (status != WorkoutStatus.ACTIVE) continue
@@ -596,10 +615,13 @@ class WorkoutService : Service(), SensorEventListener {
                         updateNotification()
                         lastNotificationUpdateMillis = now
                     }
-                    // ustawienei czestotliwości odswieżania danych na telefonie
-                    if (now - lastLiveDataUpdateMillis > 1000) {
-                        sendLiveData(lastPoint)
-                        lastLiveDataUpdateMillis = now
+                    // Metryki na żywo (MessageClient) tylko gdy telefon ma otwarty ekran i ważną subskrypcję (B6)
+                    if (now - lastLiveMetricsMillis >= LiveMetricsCodec.LIVE_METRICS_INTERVAL_MS) {
+                        val subscribers = liveSubscriptionRegistry.activeSubscribers(now)
+                        if (subscribers.isNotEmpty()) {
+                            sendLiveMetrics(subscribers, lastPoint)
+                        }
+                        lastLiveMetricsMillis = now
                     }
                 } else {
                     delay(500)
@@ -608,6 +630,10 @@ class WorkoutService : Service(), SensorEventListener {
         }
     }
 
+    /**
+     * Stan sesji w DataClient (`/workout_data`) publikowany WYŁĄCZNIE przy przejściach stanu
+     * START / PAUSE / RESUME / STOP — bez ciągłego 1 Hz (oszczędność baterii, B6).
+     */
     private fun sendLiveData(lastPoint: WorkoutPointEntity?, isFinished: Boolean = false) {
         if (!wearFeatureFlagProvider.isLiveTrackingEnabled) return
         serviceScope.launch {
@@ -620,23 +646,8 @@ class WorkoutService : Service(), SensorEventListener {
                     dataMap.putString("duration", formatTime(totalSeconds))
                     dataMap.putBoolean("isFinished", isFinished)
                     dataMap.putString("status", status.name)
-                    
-                    lastPoint?.let {
-                        if (it.bpm != null) dataMap.putString(WorkoutSensor.HEART_RATE.id, it.bpm.toString())
-                        if (it.distanceGps != null) dataMap.putString(WorkoutSensor.DISTANCE_GPS.id, String.format(Locale.US, "%.2f km", it.distanceGps / 1000.0))
-                        if (it.speedGps != null) dataMap.putString(WorkoutSensor.SPEED_GPS.id, String.format(Locale.US, "%.1f km/h", it.speedGps))
-                        if (it.altitude != null) dataMap.putString(WorkoutSensor.ALTITUDE.id, String.format(Locale.US, "%.0f m", it.altitude))
-                        if (it.calorieSum != null) dataMap.putString(WorkoutSensor.CALORIES_SUM.id, it.calorieSum.toInt().toString())
-                        if (it.calorieMin != null) dataMap.putString(WorkoutSensor.CALORIES_PER_MINUTE.id, String.format(Locale.US, "%.1f", it.calorieMin))
-                        if (it.steps != null) dataMap.putString(WorkoutSensor.STEPS.id, it.steps.toString())
-                        if (it.stepsMin != null) dataMap.putString(WorkoutSensor.STEPS_PER_MINUTE.id, it.stepsMin.toInt().toString())
-                        if (it.totalAscent != null) dataMap.putString(WorkoutSensor.TOTAL_ASCENT.id, String.format(Locale.US, "+%.0f m", it.totalAscent))
-                        if (it.totalDescent != null) dataMap.putString(WorkoutSensor.TOTAL_DESCENT.id, String.format(Locale.US, "-%.0f m", it.totalDescent))
-                        if (it.pressure != null) dataMap.putString(WorkoutSensor.PRESSURE.id, String.format(Locale.US, "%.1f hPa", it.pressure))
-                        
-                        // Dodatkowe wektory dystansu/prędkości z kroków jeśli są potrzebne
-                        if (it.distanceSteps != null) dataMap.putString(WorkoutSensor.DISTANCE_STEPS.id, String.format(Locale.US, "%.2f km", it.distanceSteps / 1000.0))
-                        if (it.speedSteps != null) dataMap.putString(WorkoutSensor.SPEED_STEPS.id, String.format(Locale.US, "%.1f km/h", it.speedSteps))
+                    LiveMetricsCodec.buildMetricsMap(lastPoint).forEach { (key, value) ->
+                        dataMap.putString(key, value)
                     }
                 }.asPutDataRequest().setUrgent()
                 
@@ -658,12 +669,9 @@ class WorkoutService : Service(), SensorEventListener {
         }
     }
 
-    private fun startLocationUpdates() {
-        val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000)
-            .setMinUpdateDistanceMeters(2f)
-            .build()
-
-        locationCallback = object : LocationCallback() {
+    private fun ensureLocationCallback(): LocationCallback {
+        locationCallback?.let { return it }
+        val callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
                 if (status != WorkoutStatus.ACTIVE) return
                 for (location in result.locations) {
@@ -671,18 +679,131 @@ class WorkoutService : Service(), SensorEventListener {
                     lastLocation = location
                     speedKmH = location.speed * 3.6f
                     
-                    // Kalibracja wysokości GPS dla barometru (tylko raz na start)
+                    // Kalibracja wysokości GPS dla barometru
                     if (location.hasAltitude()) {
                         altitudeManager.setGpsAltitude(location.altitude)
+                        if (requiredHardware.gpsOnlyForAltitudeCalibration && !gpsAltitudeCalibrated) {
+                            // GPS włączony wyłącznie do kalibracji barometru — wyłączamy po pierwszym fixie
+                            gpsAltitudeCalibrated = true
+                            applyGpsMode(WatchGpsMode.OFF)
+                            return
+                        }
                     }
                 }
             }
         }
+        locationCallback = callback
+        return callback
+    }
 
+    private fun applyGpsMode(mode: WatchGpsMode) {
+        if (mode == gpsMode) return
+        if (mode == WatchGpsMode.OFF) {
+            gpsPauseShutdownJob?.cancel()
+            gpsPauseShutdownJob = null
+            locationCallback?.let { fusedLocationClient.removeLocationUpdates(it) }
+            gpsMode = WatchGpsMode.OFF
+            return
+        }
+        val request = buildLocationRequest(mode) ?: return
         try {
-            fusedLocationClient.requestLocationUpdates(locationRequest, locationCallback!!, Looper.getMainLooper())
+            // Ten sam callback — nowe żądanie zastępuje poprzednie (FusedLocationProviderClient)
+            fusedLocationClient.requestLocationUpdates(request, ensureLocationCallback(), Looper.getMainLooper())
+            gpsMode = mode
         } catch (e: SecurityException) {
             Log.e("WorkoutService", "No location permission", e)
+        }
+    }
+
+    private fun updateGpsForPauseState(wasActive: Boolean) {
+        val gpsStillNeeded = requiredHardware.gps &&
+            !(requiredHardware.gpsOnlyForAltitudeCalibration && gpsAltitudeCalibrated)
+        if (!gpsStillNeeded) return
+        when (resolveGpsModeOnPauseToggle(wasActive = wasActive, nowPaused = status == WorkoutStatus.PAUSED)) {
+            WatchGpsMode.PAUSED_KEEP_WARM -> {
+                applyGpsMode(WatchGpsMode.PAUSED_KEEP_WARM)
+                gpsPauseShutdownJob?.cancel()
+                gpsPauseShutdownJob = serviceScope.launch {
+                    delay(GPS_PAUSE_KEEP_WARM_MS)
+                    withContext(Dispatchers.Main) {
+                        if (status == WorkoutStatus.PAUSED) {
+                            Log.d("WorkoutService", "Long pause — removing location updates to save battery")
+                            applyGpsMode(WatchGpsMode.OFF)
+                        }
+                    }
+                }
+            }
+            WatchGpsMode.ACTIVE_HIGH_ACCURACY -> {
+                gpsPauseShutdownJob?.cancel()
+                gpsPauseShutdownJob = null
+                applyGpsMode(WatchGpsMode.ACTIVE_HIGH_ACCURACY)
+            }
+            WatchGpsMode.OFF -> Unit
+        }
+    }
+
+    private suspend fun serveLiveBackfillRequests() {
+        if (!wearFeatureFlagProvider.isLiveTrackingEnabled) return
+        val nodes = liveSubscriptionRegistry.drainPendingBackfill(System.currentTimeMillis())
+        if (nodes.isEmpty() || currentWorkoutId <= 0L) return
+        try {
+            val points = withContext(Dispatchers.IO) {
+                logger?.flushPoints()
+                workoutDao.getPointsForWorkout(currentWorkoutId)
+            }
+            val payload = LiveTraceBackfillPayload(
+                startTime = startTimeMillis,
+                currentElapsedSeconds = totalSeconds,
+                points = LiveMetricsCodec.buildBackfillPoints(points)
+            )
+            val bytes = LiveMetricsCodec.encodeBackfill(payload)
+            val messageClient = Wearable.getMessageClient(this@WorkoutService)
+            val deliveredNodes = mutableListOf<String>()
+            nodes.forEach { nodeId ->
+                try {
+                    messageClient.sendMessage(nodeId, LiveMetricsCodec.PATH_LIVE_TRACE_BACKFILL, bytes).await()
+                    deliveredNodes.add(nodeId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("WorkoutService", "Failed to send live trace backfill to $nodeId, will retry", e)
+                    liveSubscriptionRegistry.requeueBackfillIfActive(nodeId, System.currentTimeMillis())
+                }
+            }
+            // Natychmiastowa próbka metryk dla dostarczonych węzłów (również podczas pauzy)
+            if (deliveredNodes.isNotEmpty()) {
+                sendLiveMetrics(deliveredNodes, _workoutState.value.lastPoint ?: pointsList.lastOrNull())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("WorkoutService", "Failed to send live trace backfill", e)
+        }
+    }
+
+    private fun sendLiveMetrics(nodeIds: List<String>, lastPoint: WorkoutPointEntity?) {
+        if (!wearFeatureFlagProvider.isLiveTrackingEnabled || nodeIds.isEmpty()) return
+        val payload = LiveMetricsPayload(
+            timestamp = System.currentTimeMillis(),
+            startTime = startTimeMillis,
+            definitionId = currentDefinitionId,
+            duration = formatTime(totalSeconds),
+            status = status.name,
+            metrics = LiveMetricsCodec.buildMetricsMap(lastPoint)
+        )
+        val bytes = LiveMetricsCodec.encodeMetrics(payload)
+        serviceScope.launch {
+            val messageClient = Wearable.getMessageClient(this@WorkoutService)
+            nodeIds.forEach { nodeId ->
+                try {
+                    messageClient.sendMessage(nodeId, LiveMetricsCodec.PATH_LIVE_METRICS, bytes).await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("WorkoutService", "Failed to send live metrics to $nodeId", e)
+                    liveSubscriptionRegistry.unsubscribe(nodeId)
+                }
+            }
         }
     }
 
@@ -794,6 +915,7 @@ class WorkoutService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         updateInMemorySessionState(WorkoutStatus.IDLE, -1L, -1L)
+        applyGpsMode(WatchGpsMode.OFF)
         unregisterReceiver(batteryReceiver)
         serviceScope.cancel()
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -818,6 +940,28 @@ class WorkoutService : Service(), SensorEventListener {
         const val EXTRA_DEFINITION_ID = "EXTRA_DEFINITION_ID"
         const val EXTRA_RECOVERED_WORKOUT_ID = "EXTRA_RECOVERED_WORKOUT_ID"
         const val EXTRA_HEALTH_DATA_JSON = "EXTRA_HEALTH_DATA_JSON"
+        const val GPS_ACTIVE_INTERVAL_MS = 3_000L
+        const val GPS_PAUSE_KEEP_WARM_INTERVAL_MS = 15_000L
+        const val GPS_PAUSE_KEEP_WARM_MS = 180_000L
+
+        internal fun resolveGpsModeOnPauseToggle(wasActive: Boolean, nowPaused: Boolean): WatchGpsMode {
+            return when {
+                wasActive && nowPaused -> WatchGpsMode.PAUSED_KEEP_WARM
+                !wasActive && !nowPaused -> WatchGpsMode.ACTIVE_HIGH_ACCURACY
+                else -> WatchGpsMode.OFF
+            }
+        }
+
+        internal fun buildLocationRequest(mode: WatchGpsMode): LocationRequest? {
+            return when (mode) {
+                WatchGpsMode.ACTIVE_HIGH_ACCURACY -> LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, GPS_ACTIVE_INTERVAL_MS)
+                    .setMinUpdateDistanceMeters(2f)
+                    .build()
+                WatchGpsMode.PAUSED_KEEP_WARM -> LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, GPS_PAUSE_KEEP_WARM_INTERVAL_MS)
+                    .build()
+                WatchGpsMode.OFF -> null
+            }
+        }
 
         @Volatile
         private var inMemoryStatus: WorkoutStatus = WorkoutStatus.IDLE

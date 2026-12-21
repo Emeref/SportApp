@@ -625,4 +625,11 @@ object TextsMobilePL : MobileTexts {
     override val FILTER_DISTANCE_STEPS = "Odległość (kroki)"
     override val FILTER_DURATION = "Czas trwania"
     override val FILTER_RESET = "Wyczyść"
+
+    // Live Tracking - remote controls (B6)
+    override val LIVE_TRACKING_ACTION_PAUSE = "Wstrzymaj"
+    override val LIVE_TRACKING_ACTION_RESUME = "Wznów"
+    override val LIVE_TRACKING_ACTION_STOP = "Zakończ trening"
+    override val LIVE_TRACKING_STOP_CONFIRM_TITLE = "Zakończyć trening?"
+    override val LIVE_TRACKING_STOP_CONFIRM_DESC = "Trening zostanie zakończony i zapisany na zegarku."
 }

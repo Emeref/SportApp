@@ -536,6 +536,13 @@ interface MobileTexts {
     val FILTER_DISTANCE_STEPS: String
     val FILTER_DURATION: String
     val FILTER_RESET: String
+
+    // Live Tracking - remote controls (B6)
+    val LIVE_TRACKING_ACTION_PAUSE: String
+    val LIVE_TRACKING_ACTION_RESUME: String
+    val LIVE_TRACKING_ACTION_STOP: String
+    val LIVE_TRACKING_STOP_CONFIRM_TITLE: String
+    val LIVE_TRACKING_STOP_CONFIRM_DESC: String
 }
 
 val LocalMobileTexts = staticCompositionLocalOf<MobileTexts> {

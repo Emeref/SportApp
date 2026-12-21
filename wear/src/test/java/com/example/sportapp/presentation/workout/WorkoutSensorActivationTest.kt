@@ -2,14 +2,20 @@ package com.example.sportapp.presentation.workout
 
 import android.location.Location
 import com.example.sportapp.data.db.WorkoutDao
+import com.example.sportapp.data.db.WorkoutPointEntity
 import com.example.sportapp.data.model.SensorConfig
+import com.example.sportapp.data.model.WorkoutDefinition
 import com.example.sportapp.data.model.WorkoutSensor
 import com.example.sportapp.presentation.sensors.WorkoutStatus
 import com.example.sportapp.presentation.settings.HealthData
+import com.google.android.gms.location.Priority
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -133,5 +139,206 @@ class WorkoutSensorActivationTest {
         val vo2 = (intensity * 40.0) + 3.5
         val perMin = (vo2 * data.weight / 1000.0) * 5.0
         return perMin / 60.0
+    }
+
+    @Test
+    fun `WorkoutHardwarePlanner enables only hardware required by active sport definition`() {
+        val strengthOnlyHr = WorkoutDefinition(
+            id = 1L,
+            name = "Siłownia",
+            iconName = "FitnessCenter",
+            sensors = listOf(
+                SensorConfig(WorkoutSensor.HEART_RATE.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.CALORIES_SUM.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.MAP.id, isVisible = true, isRecording = false)
+            ),
+            baseType = "Strength"
+        )
+        assertEquals(
+            RequiredWorkoutHardware(
+                heartRate = true,
+                stepCounter = false,
+                pressure = false,
+                gps = false,
+                gpsOnlyForAltitudeCalibration = false
+            ),
+            WorkoutHardwarePlanner.resolve(strengthOnlyHr)
+        )
+
+        val stepsOnlyIndoor = WorkoutDefinition(
+            id = 2L,
+            name = "Bieżnia",
+            iconName = "DirectionsRun",
+            sensors = listOf(
+                SensorConfig(WorkoutSensor.STEPS.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.DISTANCE_STEPS.id, isVisible = true, isRecording = true)
+            ),
+            baseType = "Treadmill"
+        )
+        assertEquals(
+            RequiredWorkoutHardware(
+                heartRate = false,
+                stepCounter = true,
+                pressure = false,
+                gps = false,
+                gpsOnlyForAltitudeCalibration = false
+            ),
+            WorkoutHardwarePlanner.resolve(stepsOnlyIndoor)
+        )
+
+        val altitudeBaroOnly = WorkoutDefinition(
+            id = 3L,
+            name = "Schody",
+            iconName = "Stairs",
+            sensors = listOf(
+                SensorConfig(WorkoutSensor.ALTITUDE.id, isVisible = true, isRecording = true)
+            ),
+            baseType = "Stairs"
+        )
+        assertEquals(
+            RequiredWorkoutHardware(
+                heartRate = false,
+                stepCounter = false,
+                pressure = true,
+                gps = true,
+                gpsOnlyForAltitudeCalibration = true
+            ),
+            WorkoutHardwarePlanner.resolve(altitudeBaroOnly)
+        )
+
+        val gpsRun = WorkoutDefinition(
+            id = 4L,
+            name = "Bieg",
+            iconName = "DirectionsRun",
+            sensors = listOf(
+                SensorConfig(WorkoutSensor.MAP.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.DISTANCE_GPS.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.ALTITUDE.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.HEART_RATE.id, isVisible = true, isRecording = true)
+            ),
+            baseType = "Running"
+        )
+        assertEquals(
+            RequiredWorkoutHardware(
+                heartRate = true,
+                stepCounter = false,
+                pressure = true,
+                gps = true,
+                gpsOnlyForAltitudeCalibration = false
+            ),
+            WorkoutHardwarePlanner.resolve(gpsRun)
+        )
+
+        val fallback = WorkoutHardwarePlanner.resolve(null)
+        assertTrue(fallback.heartRate)
+        assertTrue(fallback.stepCounter)
+        assertTrue(fallback.pressure)
+        assertTrue(fallback.gps)
+        assertFalse(fallback.gpsOnlyForAltitudeCalibration)
+    }
+
+    @Test
+    fun `GPS pause toggle switches between low-power keep-warm 15s and high-accuracy 3s`() {
+        assertEquals(
+            WatchGpsMode.PAUSED_KEEP_WARM,
+            WorkoutService.resolveGpsModeOnPauseToggle(wasActive = true, nowPaused = true)
+        )
+        assertEquals(
+            WatchGpsMode.ACTIVE_HIGH_ACCURACY,
+            WorkoutService.resolveGpsModeOnPauseToggle(wasActive = false, nowPaused = false)
+        )
+        assertEquals(
+            WatchGpsMode.OFF,
+            WorkoutService.resolveGpsModeOnPauseToggle(wasActive = false, nowPaused = true)
+        )
+
+        val pausedRequest = WorkoutService.buildLocationRequest(WatchGpsMode.PAUSED_KEEP_WARM)!!
+        assertEquals(Priority.PRIORITY_BALANCED_POWER_ACCURACY, pausedRequest.priority)
+        assertEquals(WorkoutService.GPS_PAUSE_KEEP_WARM_INTERVAL_MS, pausedRequest.intervalMillis)
+
+        val activeRequest = WorkoutService.buildLocationRequest(WatchGpsMode.ACTIVE_HIGH_ACCURACY)!!
+        assertEquals(Priority.PRIORITY_HIGH_ACCURACY, activeRequest.priority)
+        assertEquals(WorkoutService.GPS_ACTIVE_INTERVAL_MS, activeRequest.intervalMillis)
+
+        assertNull(WorkoutService.buildLocationRequest(WatchGpsMode.OFF))
+    }
+
+    @Test
+    fun `LiveSubscriptionRegistry queues backfill once, renews TTL, expires after 60s and unsubscribes`() {
+        val registry = LiveSubscriptionRegistry()
+        val t0 = 1_000_000L
+
+        registry.subscribe("phone-1", nowMillis = t0, requestBackfill = false)
+        assertEquals(listOf("phone-1"), registry.activeSubscribers(t0))
+        // First subscription always queues one-shot backfill
+        assertEquals(listOf("phone-1"), registry.drainPendingBackfill(t0))
+        assertTrue(registry.drainPendingBackfill(t0).isEmpty())
+
+        // Renewal without requestBackfill extends TTL without re-queuing backfill
+        registry.subscribe("phone-1", nowMillis = t0 + 25_000L, requestBackfill = false)
+        assertTrue(registry.drainPendingBackfill(t0 + 25_000L).isEmpty())
+        assertEquals(listOf("phone-1"), registry.activeSubscribers(t0 + 84_999L))
+
+        // Expires at TTL boundary
+        assertTrue(registry.activeSubscribers(t0 + 85_000L).isEmpty())
+
+        // Explicit unsubscribe drops node immediately
+        registry.subscribe("phone-2", nowMillis = t0 + 90_000L, requestBackfill = true)
+        registry.unsubscribe("phone-2")
+        assertTrue(registry.activeSubscribers(t0 + 90_000L).isEmpty())
+        assertTrue(registry.drainPendingBackfill(t0 + 90_000L).isEmpty())
+    }
+
+    @Test
+    fun `LiveMetricsCodec buildBackfillPoints skips null GPS and decimates preserving first and last`() {
+        val points = (0 until 4_000).map { idx ->
+            val hasGps = idx % 2 == 0 || idx == 3_999
+            WorkoutPointEntity(
+                workoutId = 1L,
+                time = String.format(java.util.Locale.US, "%02d:%02d:%02d", idx / 3600, (idx % 3600) / 60, idx % 60),
+                latitude = if (hasGps) 52.0 + idx * 0.0001 else null,
+                longitude = if (hasGps) 21.0 + idx * 0.0001 else null,
+                bpm = null,
+                steps = null,
+                stepsMin = null,
+                distanceSteps = null,
+                distanceGps = null,
+                speedGps = null,
+                speedSteps = null,
+                altitude = null,
+                totalAscent = null,
+                totalDescent = null,
+                calorieMin = null,
+                calorieSum = null
+            )
+        }
+
+        val backfill = LiveMetricsCodec.buildBackfillPoints(points, maxPoints = LiveMetricsCodec.MAX_BACKFILL_POINTS)
+        assertEquals(LiveMetricsCodec.MAX_BACKFILL_POINTS, backfill.size)
+        assertEquals(52.0, backfill.first()[0], 1e-6)
+        assertEquals(0.0, backfill.first()[2], 1e-6)
+        assertEquals(52.0 + 3_999 * 0.0001, backfill.last()[0], 1e-6)
+        assertEquals(3_999.0, backfill.last()[2], 1e-6)
+    }
+
+    @Test
+    fun `WearSyncService resolveRemoteControlAction maps commands only when session is active`() {
+        assertEquals(
+            WorkoutService.ACTION_PAUSE_RESUME,
+            WearSyncService.resolveRemoteControlAction(LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY, isSessionActive = true)
+        )
+        assertEquals(
+            WorkoutService.ACTION_STOP,
+            WearSyncService.resolveRemoteControlAction(LiveMetricsCodec.PATH_STOP_ACTIVITY, isSessionActive = true)
+        )
+        assertNull(
+            WearSyncService.resolveRemoteControlAction(LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY, isSessionActive = false)
+        )
+        assertNull(
+            WearSyncService.resolveRemoteControlAction(LiveMetricsCodec.PATH_STOP_ACTIVITY, isSessionActive = false)
+        )
+        assertNull(
+            WearSyncService.resolveRemoteControlAction("/unknown", isSessionActive = true)
+        )
     }
 }

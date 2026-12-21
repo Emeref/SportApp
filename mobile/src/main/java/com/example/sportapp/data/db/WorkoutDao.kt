@@ -205,4 +205,83 @@ interface WorkoutDao {
         updateWorkout(workout)
         updateLapsForWorkout(workout.id, updatedLaps)
     }
+
+    @Query("""
+        SELECT
+            COUNT(*) AS count,
+            COALESCE(SUM(durationSeconds), 0) AS totalDuration,
+            COALESCE(SUM(distanceGps), 0.0) AS totalDistanceGps,
+            COALESCE(SUM(distanceSteps), 0.0) AS totalDistanceSteps,
+            COALESCE(SUM(totalCalories), 0.0) AS totalCalories,
+            COALESCE(SUM(steps), 0) AS totalSteps,
+            COALESCE(SUM(totalAscent), 0.0) AS totalAscent,
+            COALESCE(SUM(totalDescent), 0.0) AS totalDescent,
+            COALESCE(AVG(avgBpm), 0.0) AS avgBpm,
+            COALESCE(AVG(avgCadence), 0.0) AS avgCadence,
+            COALESCE(MAX(maxSpeed), 0.0) AS maxSpeed,
+            COALESCE(MAX(maxAltitude), 0.0) AS maxAltitude,
+            COALESCE(MAX(totalAscent), 0.0) AS maxElevationGain,
+            COALESCE(MAX(COALESCE(distanceGps, 0.0) + COALESCE(distanceSteps, 0.0)), 0.0) AS maxDistance,
+            COALESCE(MAX(durationSeconds), 0) AS maxDuration,
+            COALESCE(MAX(totalCalories), 0.0) AS maxCalories,
+            COALESCE(MAX(avgCadence), 0.0) AS maxAvgCadence,
+            COALESCE(MAX(
+                CASE WHEN durationSeconds >= 1800 THEN
+                    ((COALESCE(distanceGps, 0.0) + COALESCE(distanceSteps, 0.0)) / 1000.0) / (durationSeconds / 3600.0)
+                ELSE NULL END
+            ), 0.0) AS maxAvgSpeed
+        FROM workouts
+        WHERE startTime >= :since
+    """)
+    suspend fun getPeriodStatsAggregate(since: Long): PeriodStatsAggregate
+
+    @Query("""
+        SELECT
+            COUNT(*) AS count,
+            COALESCE(SUM(durationSeconds), 0) AS totalDuration,
+            COALESCE(SUM(distanceGps), 0.0) AS totalDistanceGps,
+            COALESCE(SUM(distanceSteps), 0.0) AS totalDistanceSteps,
+            COALESCE(SUM(totalCalories), 0.0) AS totalCalories,
+            COALESCE(SUM(steps), 0) AS totalSteps,
+            COALESCE(SUM(totalAscent), 0.0) AS totalAscent,
+            COALESCE(SUM(totalDescent), 0.0) AS totalDescent,
+            COALESCE(AVG(avgBpm), 0.0) AS avgBpm,
+            COALESCE(AVG(avgCadence), 0.0) AS avgCadence,
+            COALESCE(MAX(maxSpeed), 0.0) AS maxSpeed,
+            COALESCE(MAX(maxAltitude), 0.0) AS maxAltitude,
+            COALESCE(MAX(totalAscent), 0.0) AS maxElevationGain,
+            COALESCE(MAX(COALESCE(distanceGps, 0.0) + COALESCE(distanceSteps, 0.0)), 0.0) AS maxDistance,
+            COALESCE(MAX(durationSeconds), 0) AS maxDuration,
+            COALESCE(MAX(totalCalories), 0.0) AS maxCalories,
+            COALESCE(MAX(avgCadence), 0.0) AS maxAvgCadence,
+            COALESCE(MAX(
+                CASE WHEN durationSeconds >= 1800 THEN
+                    ((COALESCE(distanceGps, 0.0) + COALESCE(distanceSteps, 0.0)) / 1000.0) / (durationSeconds / 3600.0)
+                ELSE NULL END
+            ), 0.0) AS maxAvgSpeed
+        FROM workouts
+        WHERE startTime >= :since
+    """)
+    fun getPeriodStatsAggregateFlow(since: Long): Flow<PeriodStatsAggregate>
 }
+
+data class PeriodStatsAggregate(
+    val count: Int,
+    val totalDuration: Long,
+    val totalDistanceGps: Double,
+    val totalDistanceSteps: Double,
+    val totalCalories: Double,
+    val totalSteps: Long,
+    val totalAscent: Double,
+    val totalDescent: Double,
+    val avgBpm: Double,
+    val avgCadence: Double,
+    val maxSpeed: Double,
+    val maxAltitude: Double,
+    val maxElevationGain: Double,
+    val maxDistance: Double,
+    val maxDuration: Long,
+    val maxCalories: Double,
+    val maxAvgCadence: Double,
+    val maxAvgSpeed: Double
+)

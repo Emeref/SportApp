@@ -31,4 +31,10 @@ interface LiveLocationDao {
 
     @Query("DELETE FROM live_location_points WHERE timestamp < :startTime")
     suspend fun deletePointsBefore(startTime: Long)
+
+    @Insert
+    suspend fun insertAll(points: List<LiveLocationPoint>)
+
+    @Query("SELECT MIN(timestamp) FROM live_location_points")
+    suspend fun getFirstPointTimestamp(): Long?
 }

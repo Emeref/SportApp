@@ -88,7 +88,30 @@ class FakeWorkoutRepository : IWorkoutRepository {
     }
 
     override suspend fun getStatsForPeriod(period: ReportingPeriod, customDays: Int): Map<String, Any> {
-        return getFilteredStats()
+        val since = resolvePeriodStartMillis(period, customDays)
+        return calculateStats(workouts.value, null, Date(since), null)
+    }
+
+    override fun getStatsForPeriodFlow(period: ReportingPeriod, customDays: Int): Flow<Map<String, Any>> {
+        val since = resolvePeriodStartMillis(period, customDays)
+        return workouts.map { list -> calculateStats(list, null, Date(since), null) }
+    }
+
+    private fun resolvePeriodStartMillis(period: ReportingPeriod, customDays: Int): Long {
+        val calendar = Calendar.getInstance()
+        when (period) {
+            ReportingPeriod.TODAY -> {
+                calendar.set(Calendar.HOUR_OF_DAY, 0)
+                calendar.set(Calendar.MINUTE, 0)
+                calendar.set(Calendar.SECOND, 0)
+                calendar.set(Calendar.MILLISECOND, 0)
+            }
+            ReportingPeriod.WEEK -> calendar.add(Calendar.DAY_OF_YEAR, -7)
+            ReportingPeriod.MONTH -> calendar.add(Calendar.MONTH, -1)
+            ReportingPeriod.YEAR -> calendar.add(Calendar.YEAR, -1)
+            ReportingPeriod.CUSTOM -> calendar.add(Calendar.DAY_OF_YEAR, -customDays)
+        }
+        return calendar.timeInMillis
     }
 
     override fun formatDistance(meters: Double): String = "${meters.toInt()} m"

@@ -38,6 +38,11 @@ interface IWorkoutRepository {
         customDays: Int = 7
     ): Map<String, Any>
 
+    fun getStatsForPeriodFlow(
+        period: ReportingPeriod,
+        customDays: Int = 7
+    ): Flow<Map<String, Any>>
+
     fun formatDistance(meters: Double): String
     
     suspend fun getActivityItems(): List<ActivityItem>

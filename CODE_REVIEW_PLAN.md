@@ -599,7 +599,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
 ### SEKCJA 5 (Priorytet P1/P2 — Wydajność i Bateria): Selektywne Sensory Zegarka, Szybki Live Tracking, LTTB i Wirtualizacja UI
 *Cel sekcji: Radykalne przyspieszenie aplikacji przy wielogodzinnych treningach i dużej historii oraz oszczędność 40–60% baterii zegarka.*
 
-- [ ] **Krok 5.1: Selektywne uruchamianie sensorów sprzętowych na zegarku oraz energooszczędny Live Tracking na żądanie z paginacją paska 4 widgetów pod mapą**
+- [x] **Krok 5.1: Selektywne uruchamianie sensorów sprzętowych na zegarku oraz energooszczędny Live Tracking na żądanie z paginacją paska 4 widgetów pod mapą**
   - **Warunek wstępny**: Ukończona `Sekcja 4`.
   - **Rozwiązywane problemy**: `[PERF-02]`, `[PERF-07]`, `[BUG-06]` (Założenie biznesowe **B2**, **B6**)
   - **Zakres zmian**:
@@ -608,7 +608,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
     3. Dodać `LiveTrackingViewModelTest.kt`.
   - **Weryfikacja (DoD)**: `./gradlew assembleDebug testDebugUnitTest`
 
-- [ ] **Krok 5.2: Optymalizacja ekranu szczegółów i porównania (okno przesuwne `O(N)` dla Best 1km, naprawa markera Vico, downsampling LTTB do 500 pkt, decymacja polilinii mapy)**
+- [x] **Krok 5.2: Optymalizacja ekranu szczegółów i porównania (okno przesuwne `O(N)` dla Best 1km, naprawa markera Vico, downsampling LTTB do 500 pkt, decymacja polilinii mapy)**
   - **Warunek wstępny**: Ukończony `Krok 5.1`.
   - **Rozwiązywane problemy**: `[PERF-03]`, `[PERF-04]`, `[PERF-05]`
   - **Zakres zmian**:
@@ -618,7 +618,7 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
     4. Dodać `DownsamplingLttbTest.kt` i `Best1kmSlidingWindowTest.kt`.
   - **Weryfikacja (DoD)**: `./gradlew assembleDebug testDebugUnitTest`
 
-- [ ] **Krok 5.3: Wirtualizacja `LazyColumn` w `OverallStatsScreen` i `HomeScreen` oraz zapytania agregujące SQL w `WorkoutDao`**
+- [x] **Krok 5.3: Wirtualizacja `LazyColumn` w `OverallStatsScreen` i `HomeScreen` oraz zapytania agregujące SQL w `WorkoutDao`**
   - **Warunek wstępny**: Ukończony `Krok 5.2`.
   - **Rozwiązywane problemy**: `[PERF-06]`
   - **Zakres zmian**:

@@ -51,7 +51,7 @@
         - [x] **Pełna synchronizacja wykresów**: Wszystkie kolumny z `workout_points` are teraz poprawnie mapowane i wyświetlane na wykresach.
         - [x] **Najlepsze tempo na km (Best Split)**: Automatyczne wykrywanie najszybszego odcinka 1km.
         - [x] **Wykres 'Średnia długość kroku w czasie'**: Nowa wizualizacja techniki biegu (z logiką fail-safe, wygładzaniem i ograniczeniem osi Y).
-        - [ ] **Optymalizacja wykresów**: Implementacja próbkowania (np. LTTB) do max 500 punktów.
+        - [x] **Optymalizacja wykresów**: Implementacja próbkowania (LTTB z zachowaniem ekstremów) do max 500 punktów oraz decymacji polilinii GPS.
         - [x] **Przerób wykres 'kroki na min'**: Optymalizacja i czytelność wykresu kadencji (wdrożono wygładzanie).
         - [x] **Weryfikacja obliczeń**: Sprawdzenie poprawności wyliczania `avgPace` oraz `avgStepLength`.
         - [x] **Opcja przycinania treningu**: Możliwanie usunięcia niechcianych fragmentów na początku lub końcu sesji.
@@ -177,7 +177,7 @@ Co ma się dziać:
 1. **Aktywność na komórce** - PRIORYTET: BARDZO WYSOKI - Implementacja startu i śledzenia treningu bezpośrednio z telefonu.
 2. **Sprawdź działanie aplikacji na 'pauzie'** - PRIORYTET: WYSOKI - Dokładna weryfikacja zliczania danych (kroki/dystans) podczas wstrzymania treningu.
 3. **Integracja z Google Drive** - PRIORYTET: ŚREDNI - Backup danych w chmurze (historyczne treningi i ustawienia).
-4. **Optymalizacja wykresów (LTTB)** - PRIORYTET: ŚREDNI - Implementacja próbkowania punktów dla płynniejszego działania przy długich sesjach.
+4. ~~**Optymalizacja wykresów (LTTB)**~~ - ZREALIZOWANE w Sekcji 5 audytu (LTTB do 500 pkt + iteracyjny Douglas-Peucker + `O(N)` Best 1km).
 5. **Widgety na ekranie głównym (Glance)** - PRIORYTET: NISKI - Dodanie wsparcia dla widgetów systemowych Androida.
 
 ### ZREALIZOWANE PRIORYTETY
@@ -187,3 +187,4 @@ Co ma się dziać:
 - [x] **System 12 Feature Flag i wygaszenie Strava API (Sekcja 2 audytu)** - Plik konfiguracyjny `feature-flags.properties` z obsługą lokalnych nadpisań w `local.properties`, pełne wygaszenie Stravy (`feature.strava.enabled=false`) we wszystkich 8 punktach styku, podpięcie pozostałych 11 flag w `:mobile` i `:wear` (w tym bezpieczny powrót do `.DefaultAlias` i flaga `billing_test_unlock`) oraz testy jednostkowe i UI Compose.
 - [x] **Niezawodność danych, indeksy Room, odporność na koniec baterii i protokół synchronizacji z ACK (Sekcja 3 audytu)** - Dodano indeksy `@Index` z migracjami Room (`wear 24 -> 25`, `mobile 25 -> 26`), skrócono checkpoint treningu do `15 s`, poprawiono `batteryReceiver` (`5%` checkpoint, `<= 3%` kontrolowany zapis końcowy), wdrożono `OrphanedWorkoutRecoveryManager` z 30-minutowym oknem wznowienia pauzy, strumieniowanie JSON (`JsonWriter`/`JsonReader` + `Asset.createFromFd`), dwufazowy protokół `/workout_sync_ack`, nie-kaskadowy upsert zachowujący `workout_laps` oraz wykrywanie węzłów przez `CapabilityClient`.
 - [x] **Poprawność logiki treningowej, importów, eksportów i stanu startowego (Sekcja 4 audytu)** - Pełne przeliczanie prędkości, tempa, `bestPace1km`, kadencji, długości kroku i `workout_laps` w `trimWorkout`, obsługa czasu `>= 24h` w `LapManager`, wielowątkowy `DateTimeFormatter`, atomowa migracja historii i ustawień przy zmianie nazwy sportu, oficjalne API `exerciseRouteResult` + `ExerciseRouteRequestContract` dla tras GPS z Health Connect, spersonalizowane kalorie w `GpxImporter`, rzeczywisty profil `HealthData` w `FitExporter`, udostępnienie sportów bez GPS w `+` na `HomeScreen`, przycisk resetu dat w `OverallStatsScreen` oraz testy wielokrotnej pauzy `ACTIVE -> PAUSED -> ACTIVE`.
+- [x] **Wydajność, bateria zegarka, Live Tracking na żądanie, LTTB i wirtualizacja UI (Sekcja 5 audytu)** - Selektywna aktywacja sensorów HR/kroków/barometru/GPS (z kalibracją barometru wyłączającą GPS po pierwszym fixie i trybem `PAUSED_KEEP_WARM` 15 s / off po 3 min), wyłączenie ciągłego 1 Hz `DataClient` na rzecz przejść stanu + subskrypcji `MessageClient` (`/subscribe_live`, `/live_metrics` co 3 s, jednorazowy `/live_trace_backfill`, zdalne `Pauza/Wznów` i `Zakończ`), `HorizontalPager` (4 widgety/strona pod mapą 75%), `LttbDownsampler` (max 500 pkt z zachowaniem ekstremów + iteracyjny Douglas-Peucker), okno przesuwne `O(N)` dla Best 1km, odpięcie `workout_laps` od `combine`, generowanie tylko włączonych wykresów, `MarkerVisibilityChangeListener` Vico, `LazyColumn` w `OverallStatsScreen` i `HomeScreen` oraz zapytanie agregujące SQL `PeriodStatsAggregate` w `WorkoutDao`.
