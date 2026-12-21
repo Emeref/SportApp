@@ -227,6 +227,20 @@
   5. **Zahardkodowany język polski (`TextsWearPL`)** w powiadomieniach `WorkoutService` i kafelku `WorkoutTileService`, a w `StatisticsScreen` wyświetlanie `widget.label` przesłanego w języku telefonu zamiast lokalizacji `widget.id` przez `LocalWearTexts`.
   6. **Szablonowa komplikacja `MainComplicationService`** wyeksportowana w `wear/AndroidManifest.xml:45–58` zwraca dni tygodnia po angielsku (`"Mon"`, `"Fri!"`).
 
+#### 🔴 [BUG-09] Błąd eksportu dowolnej aktywności (`Missing android.support.FILE_PROVIDER_PATHS meta-data`)
+- **Lokalizacja**:
+  - `mobile/src/main/AndroidManifest.xml` (linia `249`)
+  - `mobile/src/main/java/com/example/sportapp/presentation/activities/ActivityListViewModel.kt` (linie `354`, `363`)
+  - `mobile/src/main/java/com/example/sportapp/presentation/stats/ActivityDetailViewModel.kt` (linia `430`)
+  - `mobile/src/main/java/com/example/sportapp/presentation/activities/ActivityListScreen.kt` (linie `276–290`)
+  - `mobile/src/main/java/com/example/sportapp/presentation/stats/ActivityDetailScreen.kt` (linie `157–162`)
+- **Wpływ i przyczyna (potwierdzona w `git log`)**: W `<provider android:name="androidx.core.content.FileProvider">` wpisano błędną nazwę metadanych `android.support.FILE_PATHS` zamiast wymaganej przez AndroidX `android.support.FILE_PROVIDER_PATHS` (poprawny wpis `<meta-data android:name="android.support.FILE_PROVIDER_PATHS" ... />` został dodany w `83dcd145`, a następnie przypadkowo usunięty w commicie `96d3e889` — pozostał tylko błędny `android.support.FILE_PATHS`). Potwierdzono również w zmergowanych manifestach `debug` i `release`. W efekcie każde wywołanie `FileProvider.getUriForFile(...)` przy eksporcie `.gpx`, `.sae` i `.zip` (zarówno z listy aktywności, jak i z ekranu szczegółów) rzuca `IllegalArgumentException: Missing android.support.FILE_PROVIDER_PATHS meta-data`. Plik `mobile/src/main/res/xml/file_paths.xml` (`<cache-path name="export_cache" path="exports/" />`) oraz katalog zapisu `File(context.cacheDir, "exports")` są już spójne.
+- **Koszt i ryzyko**: `S` | Zakres: `mobile/src/main/AndroidManifest.xml`, `ActivityListScreen.kt`, `ActivityDetailScreen.kt`, test regresyjny | Ryzyko: Zerowe.
+- **Proponowane rozwiązanie**:
+  1. W `mobile/src/main/AndroidManifest.xml:249` zamienić `android:name="android.support.FILE_PATHS"` na `android:name="android.support.FILE_PROVIDER_PATHS"`.
+  2. W `ActivityListScreen.kt:276–290` i `ActivityDetailScreen.kt:157–162` dodać `clipData = ClipData.newRawUri(null, state.uri)` do `Intent.ACTION_SEND` (pewne przekazywanie `FLAG_GRANT_READ_URI_PERMISSION` na Android 10–15 / `targetSdk = 35`).
+  3. Dodać test regresyjny Robolectric wywołujący prawdziwe `FileProvider.getUriForFile(context, "com.example.sportapp.fileprovider", file)` na pliku w `File(context.cacheDir, "exports")`.
+
 #### 🟢 [CLEAN-01] Śmieciowe i martwe pliki śledzone w repozytorium Git oraz niespójności zależności
 - **Lokalizacja**:
   - Śmieciowe pliki w Git: `mobile/src/main/new.xml`, `path/to/new/file.txt`, `wear/src/main/libs.versions.toml`
@@ -671,3 +685,12 @@ Zgodnie z `AGENTS.md` i `protocol-testing` rezygnujemy z powierzchownych testów
     1. Uzupełnić `TEST_STRATEGY.md` o macierz pokrycia wszystkich wymagań biznesowych `B1–B7`, wyniki zautomatyzowanych zestawów testowych (`:mobile:testDebugUnitTest`, `:wear:testDebugUnitTest`) oraz instrukcję wykonania checklisty sprzętowej `T1–T4`.
     2. Zaktualizować `TODO.md` o zrealizowane punkty zgodnie z `AGENTS.md`.
   - **Weryfikacja (DoD)**: `./gradlew testDebugUnitTest assembleDebug assembleRelease` — 0 błędów kompilacji, 100% testów zielonych.
+
+- [x] **Krok 7.2: Naprawa konfiguracji `FileProvider` (`FILE_PROVIDER_PATHS`) w eksporcie aktywności, `ClipData` dla `ACTION_SEND` i test regresyjny Robolectric**
+  - **Warunek wstępny**: Ukończony `Krok 7.1`.
+  - **Priorytet**: **P0** | **Rozwiązywane problemy**: `[BUG-09]`
+  - **Zakres zmian**:
+    1. `mobile/src/main/AndroidManifest.xml:249`: zamienić `android:name="android.support.FILE_PATHS"` na `android:name="android.support.FILE_PROVIDER_PATHS"`.
+    2. `ActivityListScreen.kt:276–290` i `ActivityDetailScreen.kt:157–162`: dodać `clipData = ClipData.newRawUri(null, state.uri)` do `Intent.ACTION_SEND`.
+    3. Dodać test regresyjny Robolectric wywołujący prawdziwe `FileProvider.getUriForFile(context, "com.example.sportapp.fileprovider", file)` na pliku w `File(context.cacheDir, "exports")`.
+  - **Weryfikacja (DoD)**: `./gradlew :mobile:testDebugUnitTest :mobile:assembleDebug :mobile:assembleRelease`

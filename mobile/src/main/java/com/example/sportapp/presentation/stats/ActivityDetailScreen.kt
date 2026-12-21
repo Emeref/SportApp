@@ -1,5 +1,6 @@
 package com.example.sportapp.presentation.stats
 
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -157,6 +158,7 @@ fun ActivityDetailScreen(
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = mimeType
                     putExtra(Intent.EXTRA_STREAM, state.uri)
+                    clipData = ClipData.newRawUri(null, state.uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 context.startActivity(Intent.createChooser(intent, texts.ACTIVITY_SHARE_TITLE))

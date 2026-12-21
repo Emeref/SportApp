@@ -3,7 +3,7 @@
 **Branch**: `poprawki-audyt`  
 **Data weryfikacji**: 2026-12-21  
 **Polecenie weryfikacji**: `.\gradlew.bat testDebugUnitTest assembleDebug assembleRelease`  
-**Wynik końcowy**: `BUILD SUCCESSFUL` (**130 / 130** testów jednostkowych i Robolectric zielonych, **0** błędów, **0** pominiętych; zbudowane APK `Debug` oraz zminifikowane `Release` R8 dla `:mobile` i `:wear`).
+**Wynik końcowy**: `BUILD SUCCESSFUL` (**132 / 132** testów jednostkowych i Robolectric zielonych, **0** błędów, **0** pominiętych; zbudowane APK `Debug` oraz zminifikowane `Release` R8 dla `:mobile` i `:wear`).
 
 ---
 
@@ -37,7 +37,7 @@ Projekt składa się z dwóch niezależnych aplikacji Android/Wear OS: `:mobile`
 
 | Obszar | Testy dowodowe |
 | :--- | :--- |
-| **Bezpieczeństwo (`SEC-01..08`) & Play Billing** | [BillingAndSecurityTest.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/test/java/com/example/sportapp/security/BillingAndSecurityTest.kt) (AES-GCM, CSRF state, brak sekretów w kodzie, `FileNameSanitizer`, limity GPX/SAE + blokada DOCTYPE, niezależność `INAPP` vs `SUBS`, `debugUnlockAllTiers`) |
+| **Bezpieczeństwo (`SEC-01..08`) & Play Billing** | [BillingAndSecurityTest.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/test/java/com/example/sportapp/security/BillingAndSecurityTest.kt), [FileProviderExportTest.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/test/java/com/example/sportapp/data/export/FileProviderExportTest.kt) (AES-GCM, CSRF state, brak sekretów w kodzie, `FileNameSanitizer`, `FileProvider` `FILE_PROVIDER_PATHS` + XML `<cache-path name="export_cache" path="exports/" />`, `attachInfo` i blokada ścieżek spoza `exports/` — oraz testy `.gpx`/`.sae`/`.zip` na hostach POSIX, limity GPX/SAE + blokada DOCTYPE, niezależność `INAPP` vs `SUBS`, `debugUnlockAllTiers`) |
 | **System 12 Feature Flag (w tym wygaszenie Stravy)** | [FeatureFlagGatingTest.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/test/java/com/example/sportapp/config/FeatureFlagGatingTest.kt), [SettingsAndDetailFeatureFlagsUiTest.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/test/java/com/example/sportapp/config/SettingsAndDetailFeatureFlagsUiTest.kt), [WearFeatureFlagGatingTest.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/wear/src/test/java/com/example/sportapp/config/WearFeatureFlagGatingTest.kt) |
 | **Indeksy Room & agregacja SQL** | [DatabaseIndexMigrationTest.kt (mobile)](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/test/java/com/example/sportapp/data/db/DatabaseIndexMigrationTest.kt), [DatabaseIndexMigrationTest.kt (wear)](file:///c:/Users/konra/AndroidStudioProjects/SportApp/wear/src/test/java/com/example/sportapp/data/db/DatabaseIndexMigrationTest.kt), [WorkoutRepositoryTest.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/test/java/com/example/sportapp/data/WorkoutRepositoryTest.kt) |
 | **Import/Eksport, `trimWorkout`, `LapManager >= 24h`** | [WorkoutTrimAndLapIntegrityTest.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/test/java/com/example/sportapp/data/WorkoutTrimAndLapIntegrityTest.kt), [GpxAndHcImportTest.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/test/java/com/example/sportapp/data/GpxAndHcImportTest.kt), [FitExporterTest.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/test/java/com/example/sportapp/data/export/FitExporterTest.kt), [LapManagerTest.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/test/java/com/example/sportapp/data/LapManagerTest.kt) |
@@ -48,7 +48,7 @@ Projekt składa się z dwóch niezależnych aplikacji Android/Wear OS: `:mobile`
 
 ## 3. Wyniki finalnego przebiegu automatycznego
 
-### Moduł `:mobile` — **96 / 96 PASSED** (0 błędów, 0 pominiętych)
+### Moduł `:mobile` — **98 / 98 PASSED** (0 błędów, 0 pominiętych)
 
 | Zestaw testów | Testy | Błędy |
 | :--- | ---: | ---: |
@@ -68,6 +68,7 @@ Projekt składa się z dwóch niezależnych aplikacji Android/Wear OS: `:mobile`
 | `FitExporterTest` | 3 | 0 |
 | `GpxAndHcImportTest` | 3 | 0 |
 | `WearPhoneSyncProtocolTest` | 3 | 0 |
+| `FileProviderExportTest` | 2 | 0 |
 | `GsonSerializationRoundTripTest` | 2 | 0 |
 | `MobileSettingsIntegrationTest` | 2 | 0 |
 | `OverallStatsViewModelTest` | 2 | 0 |
@@ -75,7 +76,7 @@ Projekt składa się z dwóch niezależnych aplikacji Android/Wear OS: `:mobile`
 | `ActivityDetailViewModelTest` | 1 | 0 |
 | `DatabaseIndexMigrationTest` | 1 | 0 |
 | `StravaSyncWorkerTest` | 1 | 0 |
-| **RAZEM `:mobile`** | **96** | **0** |
+| **RAZEM `:mobile`** | **98** | **0** |
 
 ### Moduł `:wear` — **34 / 34 PASSED** (0 błędów, 0 pominiętych)
 

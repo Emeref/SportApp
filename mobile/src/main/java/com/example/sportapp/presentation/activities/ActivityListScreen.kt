@@ -1,6 +1,7 @@
 package com.example.sportapp.presentation.activities
 
 import android.app.DatePickerDialog
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -277,6 +278,7 @@ fun ActivityListScreen(
                 Intent(Intent.ACTION_SEND).apply {
                     type = "application/zip"
                     putExtra(Intent.EXTRA_STREAM, state.uri)
+                    clipData = ClipData.newRawUri(null, state.uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             } else {
@@ -284,6 +286,7 @@ fun ActivityListScreen(
                 Intent(Intent.ACTION_SEND).apply {
                     type = mimeType
                     putExtra(Intent.EXTRA_STREAM, state.uri)
+                    clipData = ClipData.newRawUri(null, state.uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             }
