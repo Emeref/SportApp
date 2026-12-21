@@ -32,6 +32,9 @@ object LiveSessionProtocol {
     const val PATH_LIVE_TRACE_BACKFILL = "/live_trace_backfill"
     const val PATH_PAUSE_RESUME_ACTIVITY = "/pause_resume_activity"
     const val PATH_STOP_ACTIVITY = "/stop_activity"
+    const val CMD_PAUSE = "PAUSE"
+    const val CMD_RESUME = "RESUME"
+    const val STATUS_FINISHED = "FINISHED"
 
     /** Telefon odnawia subskrypcję częściej niż TTL zegarka (60 s). */
     const val SUBSCRIPTION_RENEW_INTERVAL_MS = 25_000L

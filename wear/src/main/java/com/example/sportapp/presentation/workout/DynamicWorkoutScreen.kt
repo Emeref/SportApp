@@ -30,6 +30,7 @@ import com.example.sportapp.data.model.SensorConfig
 import com.example.sportapp.data.model.WorkoutSensor
 import com.example.sportapp.data.model.getLocalizedActivityName
 import com.example.sportapp.presentation.components.SportDataRow
+import com.example.sportapp.presentation.sensors.WorkoutStatus
 import com.example.sportapp.presentation.settings.HealthData
 import com.example.sportapp.presentation.settings.ScreenBehavior
 import kotlinx.coroutines.delay
@@ -177,7 +178,11 @@ private fun ActiveWorkoutUI(
                     autoCentering = null
                 ) {
                     item {
-                        WorkoutTimerHeader(activityName, session.workoutTimerState.formattedTime)
+                        WorkoutTimerHeader(
+                            activityName = activityName,
+                            formattedTime = session.workoutTimerState.formattedTime,
+                            isPaused = session.status == WorkoutStatus.PAUSED
+                        )
                     }
 
                     if (dataSensors.size <= 3) {
@@ -219,10 +224,19 @@ private fun ActiveWorkoutUI(
 }
 
 @Composable
-private fun WorkoutTimerHeader(activityName: String, formattedTime: String) {
+private fun WorkoutTimerHeader(activityName: String, formattedTime: String, isPaused: Boolean) {
+    val texts = LocalWearTexts.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 20.dp, start = 8.dp, end = 8.dp)) {
         Text(activityName.uppercase(Locale.getDefault()), style = MaterialTheme.typography.caption2, color = Color.Gray)
         Text(formattedTime, style = MaterialTheme.typography.title1, fontSize = 28.sp)
+        if (isPaused) {
+            Text(
+                text = texts.WORKOUT_PAUSE.uppercase(Locale.getDefault()),
+                style = MaterialTheme.typography.caption2,
+                color = Color.Yellow,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
 
@@ -260,6 +274,8 @@ private fun AmbientWorkoutUI(
 
 @Composable
 private fun AmbientDataDisplay(session: WorkoutSessionState, dataSensors: List<SensorConfig>) {
+    val texts = LocalWearTexts.current
+    val isPaused = session.status == WorkoutStatus.PAUSED
     var currentTime by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         while (true) {
@@ -291,6 +307,15 @@ private fun AmbientDataDisplay(session: WorkoutSessionState, dataSensors: List<S
             fontSize = 32.sp,
             color = Color.White
         )
+
+        if (isPaused) {
+            Text(
+                text = texts.WORKOUT_PAUSE.uppercase(Locale.getDefault()),
+                style = MaterialTheme.typography.caption2,
+                color = Color.LightGray,
+                fontWeight = FontWeight.Bold
+            )
+        }
         
         Spacer(modifier = Modifier.height(8.dp))
         

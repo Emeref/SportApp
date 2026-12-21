@@ -8,7 +8,9 @@ import android.os.IBinder
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import com.example.sportapp.LocalWearTexts
+import com.example.sportapp.WearTexts
 import com.example.sportapp.data.db.WorkoutPointEntity
+import com.example.sportapp.data.model.SensorConfig
 import com.example.sportapp.data.model.WorkoutDefinition
 import com.example.sportapp.data.model.WorkoutSensor
 import com.example.sportapp.presentation.sensors.*
@@ -27,8 +29,10 @@ fun rememberWorkoutSession(
     val texts = LocalWearTexts.current
     val context = LocalContext.current
     val gson = remember { Gson() }
+    val currentOnEndWorkout by rememberUpdatedState(onEndWorkout)
     var service by remember { mutableStateOf<WorkoutService?>(null) }
     var workoutData by remember { mutableStateOf(WorkoutData(status = WorkoutStatus.IDLE)) }
+    var handledFinishedSessionId by remember { mutableLongStateOf(-1L) }
 
     val connection = remember {
         object : ServiceConnection {
@@ -59,81 +63,49 @@ fun rememberWorkoutSession(
     }
 
     LaunchedEffect(service) {
-        service?.workoutState?.collectLatest {
-            workoutData = it
+        service?.workoutState?.collectLatest { data ->
+            workoutData = data
+            if (data.isFinished && data.sessionId > 0L && handledFinishedSessionId != data.sessionId) {
+                handledFinishedSessionId = data.sessionId
+                val summary = buildWorkoutSummary(
+                    data = data,
+                    definitionSensors = service?.getSportDefinition()?.sensors,
+                    avgBpm = data.finishedAvgBpm,
+                    texts = texts
+                )
+                currentOnEndWorkout(summary)
+            }
         }
     }
 
     val togglePause: () -> Unit = {
+        val explicitAction = when (workoutData.status) {
+            WorkoutStatus.PAUSED -> WorkoutService.ACTION_RESUME
+            WorkoutStatus.ACTIVE -> WorkoutService.ACTION_PAUSE
+            WorkoutStatus.IDLE -> WorkoutService.ACTION_PAUSE_RESUME
+        }
         val intent = Intent(context, WorkoutService::class.java).apply {
-            action = WorkoutService.ACTION_PAUSE_RESUME
+            action = explicitAction
         }
         context.startService(intent)
     }
 
     val endWorkout: () -> Unit = {
-        val data = workoutData
-        val lastPoint = data.lastPoint
-        val summary = mutableListOf<Pair<String, String>>()
-        
-        fun isRec(sensor: WorkoutSensor): Boolean {
-            val sensors = service?.getSportDefinition()?.sensors ?: return true
-            return sensors.find { it.sensorId == sensor.id }?.isRecording == true
+        if (service != null || WorkoutService.isSessionInMemoryOrStarting()) {
+            val intent = Intent(context, WorkoutService::class.java).apply {
+                action = WorkoutService.ACTION_STOP
+            }
+            context.startService(intent)
+        } else if (handledFinishedSessionId != workoutData.sessionId) {
+            handledFinishedSessionId = workoutData.sessionId
+            val summary = buildWorkoutSummary(
+                data = workoutData,
+                definitionSensors = service?.getSportDefinition()?.sensors,
+                avgBpm = workoutData.finishedAvgBpm,
+                texts = texts
+            )
+            currentOnEndWorkout(summary)
         }
-
-        summary.add(texts.SUMMARY_DURATION to data.formattedTime)
-        
-        if (lastPoint != null) {
-            // Tętno -> Średnie i Maksymalne
-            if (isRec(WorkoutSensor.HEART_RATE)) {
-                val avgBpm = service?.getAvgBpm() ?: 0
-                if (avgBpm > 0) summary.add(texts.SUMMARY_AVG_HR to "$avgBpm BPM")
-                if (data.maxBpm > 0) summary.add(texts.SUMMARY_MAX_HR to "${data.maxBpm} BPM")
-            }
-
-            // Prędkość GPS -> Średnia i Maksymalna
-            if (isRec(WorkoutSensor.SPEED_GPS)) {
-                if (data.avgSpeedGps > 0) summary.add(texts.SUMMARY_AVG_SPEED to String.format(Locale.US, "%.1f km/h", data.avgSpeedGps))
-                if (data.maxSpeedGps > 0) summary.add(texts.SUMMARY_MAX_SPEED to String.format(Locale.US, "%.1f km/h", data.maxSpeedGps))
-            }
-
-            // Prędkość Kroki -> Średnia i Maksymalna
-            if (isRec(WorkoutSensor.SPEED_STEPS)) {
-                if (data.avgSpeedSteps > 0) summary.add(texts.SUMMARY_AVG_SPEED_STEPS to String.format(Locale.US, "%.1f km/h", data.avgSpeedSteps))
-                if (data.maxSpeedSteps > 0) summary.add(texts.SUMMARY_MAX_SPEED_STEPS to String.format(Locale.US, "%.1f km/h", data.maxSpeedSteps))
-            }
-
-            // Dystanse i Kroki
-            if (isRec(WorkoutSensor.DISTANCE_GPS)) {
-                lastPoint.distanceGps?.let { summary.add(texts.SUMMARY_DISTANCE to String.format(Locale.US, "%.2f km", it / 1000.0)) }
-            }
-            if (isRec(WorkoutSensor.DISTANCE_STEPS)) {
-                lastPoint.distanceSteps?.let { summary.add(texts.SUMMARY_DISTANCE_STEPS to "$it m") }
-            }
-            if (isRec(WorkoutSensor.STEPS)) {
-                lastPoint.steps?.let { summary.add(texts.SUMMARY_STEPS to "$it") }
-            }
-
-            // Przewyższenia
-            if (isRec(WorkoutSensor.TOTAL_ASCENT)) {
-                lastPoint.totalAscent?.let { if (it > 0) summary.add(texts.SUMMARY_TOTAL_ASCENT to String.format(Locale.US, "%.0f m", it)) }
-            }
-            if (isRec(WorkoutSensor.TOTAL_DESCENT)) {
-                lastPoint.totalDescent?.let { if (it > 0) summary.add(texts.SUMMARY_TOTAL_DESCENT to String.format(Locale.US, "%.0f m", it)) }
-            }
-
-            // Kalorie
-            if (isRec(WorkoutSensor.CALORIES_SUM)) {
-                lastPoint.calorieSum?.let { summary.add(texts.SUMMARY_CALORIES to String.format(Locale.US, "%.0f kcal", it)) }
-            }
-        }
-        
-        onEndWorkout(summary)
-
-        val intent = Intent(context, WorkoutService::class.java).apply {
-            action = WorkoutService.ACTION_STOP
-        }
-        context.startService(intent)
     }
 
     return WorkoutSessionState(
@@ -154,3 +126,66 @@ data class WorkoutSessionState(
     val togglePause: () -> Unit,
     val endWorkout: () -> Unit
 )
+
+internal fun buildWorkoutSummary(
+    data: WorkoutData,
+    definitionSensors: List<SensorConfig>?,
+    avgBpm: Int,
+    texts: WearTexts
+): List<Pair<String, String>> {
+    val lastPoint = data.lastPoint
+    val summary = mutableListOf<Pair<String, String>>()
+
+    fun isRec(sensor: WorkoutSensor): Boolean {
+        val sensors = definitionSensors ?: return true
+        return sensors.find { it.sensorId == sensor.id }?.isRecording == true
+    }
+
+    summary.add(texts.SUMMARY_DURATION to data.formattedTime)
+
+    if (lastPoint != null) {
+        // Tętno -> Średnie i Maksymalne
+        if (isRec(WorkoutSensor.HEART_RATE)) {
+            if (avgBpm > 0) summary.add(texts.SUMMARY_AVG_HR to "$avgBpm BPM")
+            if (data.maxBpm > 0) summary.add(texts.SUMMARY_MAX_HR to "${data.maxBpm} BPM")
+        }
+
+        // Prędkość GPS -> Średnia i Maksymalna
+        if (isRec(WorkoutSensor.SPEED_GPS)) {
+            if (data.avgSpeedGps > 0) summary.add(texts.SUMMARY_AVG_SPEED to String.format(Locale.US, "%.1f km/h", data.avgSpeedGps))
+            if (data.maxSpeedGps > 0) summary.add(texts.SUMMARY_MAX_SPEED to String.format(Locale.US, "%.1f km/h", data.maxSpeedGps))
+        }
+
+        // Prędkość Kroki -> Średnia i Maksymalna
+        if (isRec(WorkoutSensor.SPEED_STEPS)) {
+            if (data.avgSpeedSteps > 0) summary.add(texts.SUMMARY_AVG_SPEED_STEPS to String.format(Locale.US, "%.1f km/h", data.avgSpeedSteps))
+            if (data.maxSpeedSteps > 0) summary.add(texts.SUMMARY_MAX_SPEED_STEPS to String.format(Locale.US, "%.1f km/h", data.maxSpeedSteps))
+        }
+
+        // Dystanse i Kroki
+        if (isRec(WorkoutSensor.DISTANCE_GPS)) {
+            lastPoint.distanceGps?.let { summary.add(texts.SUMMARY_DISTANCE to String.format(Locale.US, "%.2f km", it / 1000.0)) }
+        }
+        if (isRec(WorkoutSensor.DISTANCE_STEPS)) {
+            lastPoint.distanceSteps?.let { summary.add(texts.SUMMARY_DISTANCE_STEPS to "$it m") }
+        }
+        if (isRec(WorkoutSensor.STEPS)) {
+            lastPoint.steps?.let { summary.add(texts.SUMMARY_STEPS to "$it") }
+        }
+
+        // Przewyższenia
+        if (isRec(WorkoutSensor.TOTAL_ASCENT)) {
+            lastPoint.totalAscent?.let { if (it > 0) summary.add(texts.SUMMARY_TOTAL_ASCENT to String.format(Locale.US, "%.0f m", it)) }
+        }
+        if (isRec(WorkoutSensor.TOTAL_DESCENT)) {
+            lastPoint.totalDescent?.let { if (it > 0) summary.add(texts.SUMMARY_TOTAL_DESCENT to String.format(Locale.US, "%.0f m", it)) }
+        }
+
+        // Kalorie
+        if (isRec(WorkoutSensor.CALORIES_SUM)) {
+            lastPoint.calorieSum?.let { summary.add(texts.SUMMARY_CALORIES to String.format(Locale.US, "%.0f kcal", it)) }
+        }
+    }
+
+    return summary
+}

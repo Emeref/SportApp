@@ -146,19 +146,20 @@ class LiveTrackingViewModel @Inject constructor(
             }
         }
 
-        // Sprawdzamy stan początkowy
+        // Sprawdzamy stan początkowy (wybieramy najświeższy DataItem /workout_data)
         viewModelScope.launch {
             try {
                 val dataItemBuffer = dataClient.dataItems.await()
                 try {
-                    dataItemBuffer.forEach { item ->
-                        if (item.uri.path == LiveSessionProtocol.PATH_WORKOUT_DATA) {
-                            val dataMap = DataMapItem.fromDataItem(item).dataMap
-                            val timestamp = dataMap.getLong("timestamp", 0L)
-                            // Stan sesji jest publikowany tylko przy przejściach (START/PAUSE/RESUME/STOP)
-                            if (LiveSessionProtocol.isFreshSessionState(timestamp)) {
-                                processDataMap(dataMap)
-                            }
+                    val latestDataMap = dataItemBuffer
+                        .filter { it.uri.path == LiveSessionProtocol.PATH_WORKOUT_DATA }
+                        .map { DataMapItem.fromDataItem(it).dataMap }
+                        .maxByOrNull { it.getLong("timestamp", 0L) }
+                    if (latestDataMap != null) {
+                        val timestamp = latestDataMap.getLong("timestamp", 0L)
+                        // Stan sesji jest publikowany tylko przy przejściach (START/PAUSE/RESUME/STOP)
+                        if (LiveSessionProtocol.isFreshSessionState(timestamp)) {
+                            processDataMap(latestDataMap)
                         }
                     }
                 } finally {
@@ -209,6 +210,27 @@ class LiveTrackingViewModel @Inject constructor(
         }
     }
 
+    private fun pauseTrackingService() {
+        if (!LiveTrackingService.isServiceRunning()) return
+        runCatching {
+            context.startService(Intent(context, LiveTrackingService::class.java).apply {
+                action = LiveTrackingService.ACTION_PAUSE
+            })
+        }.onFailure { Log.w("LiveTrackingVM", "Failed to pause LiveTrackingService", it) }
+    }
+
+    private fun resumeTrackingService() {
+        if (LiveTrackingService.isServiceRunning()) {
+            runCatching {
+                context.startService(Intent(context, LiveTrackingService::class.java).apply {
+                    action = LiveTrackingService.ACTION_RESUME
+                })
+            }.onFailure { Log.w("LiveTrackingVM", "Failed to resume LiveTrackingService", it) }
+        } else {
+            startTrackingService(_sessionStartTime.value)
+        }
+    }
+
     private fun stopTrackingService() {
         context.stopService(Intent(context, LiveTrackingService::class.java))
     }
@@ -219,7 +241,7 @@ class LiveTrackingViewModel @Inject constructor(
             _activeDefinition.value = loaded
             if (loaded != null && !definitionRequiresPhoneGps(loaded)) {
                 stopTrackingService()
-            } else if (loaded != null && definitionRequiresPhoneGps(loaded) && _sessionStartTime.value > 0L && !_isFinished.value) {
+            } else if (loaded != null && definitionRequiresPhoneGps(loaded) && _sessionStartTime.value > 0L && !_isFinished.value && !_isPaused.value) {
                 startTrackingService(_sessionStartTime.value)
             }
         }
@@ -280,11 +302,17 @@ class LiveTrackingViewModel @Inject constructor(
         }
     }
 
-    fun togglePauseOnWatch() = sendRemoteControl(LiveSessionProtocol.PATH_PAUSE_RESUME_ACTIVITY)
+    fun togglePauseOnWatch() {
+        val command = resolvePauseControlPayload(_isPaused.value)
+        sendRemoteControl(
+            path = LiveSessionProtocol.PATH_PAUSE_RESUME_ACTIVITY,
+            payload = command.toByteArray(Charsets.UTF_8)
+        )
+    }
 
     fun stopOnWatch() = sendRemoteControl(LiveSessionProtocol.PATH_STOP_ACTIVITY)
 
-    private fun sendRemoteControl(path: String) {
+    private fun sendRemoteControl(path: String, payload: ByteArray? = null) {
         viewModelScope.launch {
             try {
                 val nodes = WearNodeResolver.resolveReachableWatchNodes(context)
@@ -292,7 +320,7 @@ class LiveTrackingViewModel @Inject constructor(
                     _remoteControlError.emit(REMOTE_ERROR_NO_WATCH)
                     return@launch
                 }
-                nodes.forEach { node -> messageClient.sendMessage(node.id, path, null).await() }
+                nodes.forEach { node -> messageClient.sendMessage(node.id, path, payload).await() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -322,11 +350,19 @@ class LiveTrackingViewModel @Inject constructor(
         val sessionStart = _sessionStartTime.value
         // Metryki z innej (starej) sesji ignorujemy; stan sesji ustala DataClient (/workout_data)
         if (sessionStart != 0L && payload.startTime != 0L && payload.startTime != sessionStart) return
+        if (sessionStart == 0L && payload.startTime > 0L && payload.status != LiveSessionProtocol.STATUS_FINISHED) {
+            _sessionStartTime.value = payload.startTime
+        }
         val merged = _sensorData.value.toMutableMap()
         payload.metrics.orEmpty().forEach { (key, value) -> merged[key] = value }
         payload.duration?.let { merged["duration"] = it }
         payload.status?.let { merged["status"] = it }
         _sensorData.value = merged
+        if (payload.status == LiveSessionProtocol.STATUS_FINISHED) {
+            _isFinished.value = true
+            _isPaused.value = false
+            stopTrackingService()
+        }
         applyDurationAndStatus(payload.duration, payload.status, payload.timestamp)
     }
 
@@ -356,8 +392,22 @@ class LiveTrackingViewModel @Inject constructor(
                 _currentDurationSeconds.value = watchSeconds
             }
         }
-        if (status != null) {
-            _isPaused.value = (status == "PAUSED")
+        when (status) {
+            "PAUSED" -> {
+                _isPaused.value = true
+                pauseTrackingService()
+            }
+            "ACTIVE" -> {
+                _isPaused.value = false
+                if (_activeDefinition.value?.let(::definitionRequiresPhoneGps) == true && _sessionStartTime.value > 0L && !_isFinished.value) {
+                    resumeTrackingService()
+                }
+            }
+            LiveSessionProtocol.STATUS_FINISHED -> {
+                _isFinished.value = true
+                _isPaused.value = false
+                stopTrackingService()
+            }
         }
     }
 
@@ -374,13 +424,19 @@ class LiveTrackingViewModel @Inject constructor(
     }
 
     private fun processDataMap(dataMap: DataMap) {
-        val isFinishedOnWatch = dataMap.getBoolean("isFinished", false)
+        val stateTimestamp = dataMap.getLong("timestamp", 0L)
+        val incomingStatus = dataMap.getString("status")
+        val isFinishedOnWatch = dataMap.getBoolean("isFinished", false) ||
+            incomingStatus == LiveSessionProtocol.STATUS_FINISHED
         
-        // Ignorujemy dane oznaczone jako zakończone, jeśli właśnie startujemy nową aktywność
+        // Ignorujemy stare dane oznaczone jako zakończone sprzed otwarcia ekranu
         // (zapobiega to wyświetlaniu popupu "Zakończono" ze starych danych z DataLayer)
-        if (isFinishedOnWatch && _sessionStartTime.value == 0L) {
+        if (isFinishedOnWatch && _sessionStartTime.value == 0L && stateTimestamp < viewModelCreatedAt) {
             return
         }
+
+        val incomingStartTime = if (dataMap.containsKey("startTime")) dataMap.getLong("startTime") else 0L
+        val isNewSession = incomingStartTime != 0L && _sessionStartTime.value != 0L && incomingStartTime != _sessionStartTime.value
 
         val newData = mutableMapOf<String, String>()
         dataMap.keySet().forEach { key ->
@@ -389,20 +445,23 @@ class LiveTrackingViewModel @Inject constructor(
                 newData[key] = value.toString()
             }
         }
-        _sensorData.value = newData
+        _sensorData.value = if (isNewSession) {
+            newData
+        } else {
+            _sensorData.value.toMutableMap().apply { putAll(newData) }
+        }
 
         val hasDefinitionId = dataMap.containsKey("definitionId")
         val incomingDefId = if (hasDefinitionId) dataMap.getLong("definitionId", -1L) else -1L
         
-        if (dataMap.containsKey("startTime")) {
-            val startTime = dataMap.getLong("startTime")
-            if (_sessionStartTime.value != startTime && startTime != 0L) {
-                _sessionStartTime.value = startTime
-                _isFinished.value = false // Resetujemy stan zakończenia dla nowej sesji
+        if (incomingStartTime != 0L && _sessionStartTime.value != incomingStartTime) {
+            _sessionStartTime.value = incomingStartTime
+            _isFinished.value = isFinishedOnWatch
+            if (!isFinishedOnWatch && incomingStatus != "PAUSED") {
                 when (resolvePhoneGpsStartDecision(_activeDefinition.value, incomingDefId)) {
                     PhoneGpsStartDecision.START -> {
                         Log.d("LiveTrackingVM", "New GPS session started, starting foreground service")
-                        startTrackingService(startTime)
+                        startTrackingService(incomingStartTime)
                     }
                     PhoneGpsStartDecision.SKIP_INDOOR -> {
                         Log.d("LiveTrackingVM", "New indoor/non-GPS session started; skipping phone GPS service")
@@ -422,13 +481,14 @@ class LiveTrackingViewModel @Inject constructor(
 
         if (isFinishedOnWatch && !_isFinished.value) {
             _isFinished.value = true
+            _isPaused.value = false
             stopTrackingService()
         }
 
         applyDurationAndStatus(
             duration = if (dataMap.containsKey("duration")) dataMap.getString("duration") else null,
-            status = dataMap.getString("status"),
-            stateTimestamp = dataMap.getLong("timestamp", 0L)
+            status = incomingStatus,
+            stateTimestamp = stateTimestamp
         )
     }
 
@@ -528,6 +588,10 @@ class LiveTrackingViewModel @Inject constructor(
 
     companion object {
         const val REMOTE_ERROR_NO_WATCH = "ERROR_NO_WATCH_CONNECTED"
+
+        internal fun resolvePauseControlPayload(currentlyPaused: Boolean): String {
+            return if (currentlyPaused) LiveSessionProtocol.CMD_RESUME else LiveSessionProtocol.CMD_PAUSE
+        }
 
         internal fun resolvePhoneGpsStartDecision(
             currentDefinition: WorkoutDefinition?,

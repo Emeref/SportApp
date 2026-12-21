@@ -12,6 +12,7 @@ import com.example.sportapp.config.AppFeatureFlags
 import com.example.sportapp.config.FeatureFlagProvider
 import com.example.sportapp.data.db.WorkoutDefinitionDao
 import com.example.sportapp.presentation.settings.MobileSettingsManager
+import com.example.sportapp.presentation.livetracking.LiveSessionProtocol
 import com.example.sportapp.presentation.livetracking.LiveTrackingService
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
@@ -98,11 +99,26 @@ class SyncService : WearableListenerService() {
                      }
                 } else if (path == "/workout_data") {
                     if (!featureFlagProvider.isLiveTrackingEnabled) return@forEach
-                    val dataMapItem = DataMapItem.fromDataItem(event.dataItem)
-                    val isFinishedOnWatch = dataMapItem.dataMap.getBoolean("isFinished", false)
+                    val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+                    val status = dataMap.getString("status")
+                    val isFinishedOnWatch = dataMap.getBoolean("isFinished", false) ||
+                        status == LiveSessionProtocol.STATUS_FINISHED
                     if (isFinishedOnWatch) {
                         Log.d("SyncService", "Detected workout finished on watch via /workout_data in background, stopping LiveTrackingService")
                         stopService(Intent(this, LiveTrackingService::class.java))
+                    } else if (LiveTrackingService.isServiceRunning()) {
+                        when (status) {
+                            "PAUSED" -> runCatching {
+                                startService(Intent(this, LiveTrackingService::class.java).apply {
+                                    action = LiveTrackingService.ACTION_PAUSE
+                                })
+                            }.onFailure { Log.w("SyncService", "Failed to pause LiveTrackingService", it) }
+                            "ACTIVE" -> runCatching {
+                                startService(Intent(this, LiveTrackingService::class.java).apply {
+                                    action = LiveTrackingService.ACTION_RESUME
+                                })
+                            }.onFailure { Log.w("SyncService", "Failed to resume LiveTrackingService", it) }
+                        }
                     }
                 }
             }

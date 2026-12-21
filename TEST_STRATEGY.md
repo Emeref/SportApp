@@ -3,7 +3,7 @@
 **Branch**: `poprawki-audyt`  
 **Data weryfikacji**: 2026-12-21  
 **Polecenie weryfikacji**: `.\gradlew.bat testDebugUnitTest assembleDebug assembleRelease`  
-**Wynik końcowy**: `BUILD SUCCESSFUL` (**132 / 132** testów jednostkowych i Robolectric zielonych, **0** błędów, **0** pominiętych; zbudowane APK `Debug` oraz zminifikowane `Release` R8 dla `:mobile` i `:wear`).
+**Wynik końcowy**: `BUILD SUCCESSFUL` (**136 / 136** testów jednostkowych i Robolectric zielonych, **0** błędów, **0** pominiętych; zbudowane APK `Debug` oraz zminifikowane `Release` R8 dla `:mobile` i `:wear`).
 
 ---
 
@@ -48,13 +48,13 @@ Projekt składa się z dwóch niezależnych aplikacji Android/Wear OS: `:mobile`
 
 ## 3. Wyniki finalnego przebiegu automatycznego
 
-### Moduł `:mobile` — **98 / 98 PASSED** (0 błędów, 0 pominiętych)
+### Moduł `:mobile` — **100 / 100 PASSED** (0 błędów, 0 pominiętych)
 
 | Zestaw testów | Testy | Błędy |
 | :--- | ---: | ---: |
 | `FeatureFlagGatingTest` | 12 | 0 |
 | `SettingsAndDetailFeatureFlagsUiTest` | 8 | 0 |
-| `LiveTrackingViewModelTest` | 8 | 0 |
+| `LiveTrackingViewModelTest` | 10 | 0 |
 | `ActivityListViewModelTest` | 7 | 0 |
 | `BillingAndSecurityTest` | 7 | 0 |
 | `WorkoutRepositoryTest` | 6 | 0 |
@@ -76,13 +76,13 @@ Projekt składa się z dwóch niezależnych aplikacji Android/Wear OS: `:mobile`
 | `ActivityDetailViewModelTest` | 1 | 0 |
 | `DatabaseIndexMigrationTest` | 1 | 0 |
 | `StravaSyncWorkerTest` | 1 | 0 |
-| **RAZEM `:mobile`** | **98** | **0** |
+| **RAZEM `:mobile`** | **100** | **0** |
 
-### Moduł `:wear` — **34 / 34 PASSED** (0 błędów, 0 pominiętych)
+### Moduł `:wear` — **36 / 36 PASSED** (0 błędów, 0 pominiętych)
 
 | Zestaw testów | Testy | Błędy |
 | :--- | ---: | ---: |
-| `WorkoutSensorActivationTest` | 7 | 0 |
+| `WorkoutSensorActivationTest` | 9 | 0 |
 | `OrphanedWorkoutRecoveryTest` | 6 | 0 |
 | `WorkoutMathTest` | 6 | 0 |
 | `CalorieCalculatorTest` | 4 | 0 |
@@ -92,7 +92,7 @@ Projekt składa się z dwóch niezależnych aplikacji Android/Wear OS: `:mobile`
 | `WearSyncAckAndDeleteTest` | 2 | 0 |
 | `DatabaseIndexMigrationTest` | 1 | 0 |
 | `WearFeatureFlagGatingTest` | 1 | 0 |
-| **RAZEM `:wear`** | **34** | **0** |
+| **RAZEM `:wear`** | **36** | **0** |
 
 ### Artefakty Debug i Release (R8 + `isShrinkResources`)
 

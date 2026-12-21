@@ -29,6 +29,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import java.util.Locale
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -119,8 +120,12 @@ class WearSyncService : WearableListenerService() {
             }
             LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY, LiveMetricsCodec.PATH_STOP_ACTIVITY -> {
                 if (!wearFeatureFlagProvider.isLiveTrackingEnabled) return
-                val action = resolveRemoteControlAction(messageEvent.path, WorkoutService.isSessionInMemory()) ?: run {
-                    Log.d("WearSyncService", "Ignoring remote ${messageEvent.path}: no active workout session")
+                val action = resolveRemoteControlAction(
+                    path = messageEvent.path,
+                    isSessionActive = WorkoutService.isSessionInMemoryOrStarting(),
+                    payload = messageEvent.data
+                ) ?: run {
+                    Log.d("WearSyncService", "Ignoring remote ${messageEvent.path}: no active workout session or invalid command")
                     return
                 }
                 // Usługa jest już uruchomiona jako foreground, więc startService nie narusza limitów startu w tle
@@ -135,20 +140,32 @@ class WearSyncService : WearableListenerService() {
                 
                 scope.launch {
                     try {
-                        val settings = settingsManager.settingsFlow.first()
-                        val hData = settings.healthData
-                        val intent = Intent(this@WearSyncService, WorkoutService::class.java).apply {
-                            action = WorkoutService.ACTION_START
-                            putExtra(WorkoutService.EXTRA_DEFINITION_ID, definitionId)
-                            putExtra(WorkoutService.EXTRA_HEALTH_DATA_JSON, gson.toJson(hData))
+                        val targetDefinitionId = if (WorkoutService.isSessionInMemory()) {
+                            val activeDefId = WorkoutService.currentInMemoryDefinitionId().takeIf { it > 0L } ?: definitionId
+                            runCatching {
+                                startService(Intent(this@WearSyncService, WorkoutService::class.java).apply {
+                                    action = WorkoutService.ACTION_PUBLISH_STATE
+                                })
+                            }.onFailure { Log.w("WearSyncService", "Failed to request state publish for active session", it) }
+                            activeDefId
+                        } else {
+                            val settings = settingsManager.settingsFlow.first()
+                            val hData = settings.healthData
+                            val intent = Intent(this@WearSyncService, WorkoutService::class.java).apply {
+                                action = WorkoutService.ACTION_START
+                                putExtra(WorkoutService.EXTRA_DEFINITION_ID, definitionId)
+                                putExtra(WorkoutService.EXTRA_HEALTH_DATA_JSON, gson.toJson(hData))
+                            }
+                            startForegroundService(intent)
+                            definitionId
                         }
-                        startForegroundService(intent)
                         
                         val activityIntent = Intent(this@WearSyncService, MainActivity::class.java).apply {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            putExtra("EXTRA_DEFINITION_ID", definitionId)
+                            putExtra("EXTRA_DEFINITION_ID", targetDefinitionId)
                         }
-                        startActivity(activityIntent)
+                        runCatching { startActivity(activityIntent) }
+                            .onFailure { Log.w("WearSyncService", "Could not bring MainActivity to foreground", it) }
                         
                         val messageClient = Wearable.getMessageClient(this@WearSyncService)
                         val nodes = PhoneNodeResolver.resolveReachablePhoneNodes(this@WearSyncService)
@@ -311,10 +328,21 @@ class WearSyncService : WearableListenerService() {
     }
 
     companion object {
-        internal fun resolveRemoteControlAction(path: String, isSessionActive: Boolean): String? {
+        internal fun resolveRemoteControlAction(
+            path: String,
+            isSessionActive: Boolean,
+            payload: ByteArray? = null
+        ): String? {
             if (!isSessionActive) return null
             return when (path) {
-                LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY -> WorkoutService.ACTION_PAUSE_RESUME
+                LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY -> {
+                    when (payload?.toString(Charsets.UTF_8)?.trim()?.uppercase(Locale.US)) {
+                        LiveMetricsCodec.CMD_PAUSE -> WorkoutService.ACTION_PAUSE
+                        LiveMetricsCodec.CMD_RESUME -> WorkoutService.ACTION_RESUME
+                        null, "" -> WorkoutService.ACTION_PAUSE_RESUME
+                        else -> null
+                    }
+                }
                 LiveMetricsCodec.PATH_STOP_ACTIVITY -> WorkoutService.ACTION_STOP
                 else -> null
             }

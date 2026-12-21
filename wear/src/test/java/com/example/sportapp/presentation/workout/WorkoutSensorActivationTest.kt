@@ -1,6 +1,7 @@
 package com.example.sportapp.presentation.workout
 
 import android.location.Location
+import com.example.sportapp.TextsWearPL
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutPointEntity
 import com.example.sportapp.data.model.SensorConfig
@@ -340,5 +341,111 @@ class WorkoutSensorActivationTest {
         assertNull(
             WearSyncService.resolveRemoteControlAction("/unknown", isSessionActive = true)
         )
+    }
+
+    @Test
+    fun `WearSyncService resolveRemoteControlAction handles explicit PAUSE, RESUME, legacy toggle and invalid payload`() {
+        assertEquals(
+            WorkoutService.ACTION_PAUSE,
+            WearSyncService.resolveRemoteControlAction(
+                path = LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY,
+                isSessionActive = true,
+                payload = LiveMetricsCodec.CMD_PAUSE.toByteArray(Charsets.UTF_8)
+            )
+        )
+        assertEquals(
+            WorkoutService.ACTION_RESUME,
+            WearSyncService.resolveRemoteControlAction(
+                path = LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY,
+                isSessionActive = true,
+                payload = "  resume ".toByteArray(Charsets.UTF_8)
+            )
+        )
+        assertEquals(
+            WorkoutService.ACTION_PAUSE_RESUME,
+            WearSyncService.resolveRemoteControlAction(
+                path = LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY,
+                isSessionActive = true,
+                payload = ByteArray(0)
+            )
+        )
+        assertNull(
+            WearSyncService.resolveRemoteControlAction(
+                path = LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY,
+                isSessionActive = true,
+                payload = "INVALID".toByteArray(Charsets.UTF_8)
+            )
+        )
+        assertNull(
+            WearSyncService.resolveRemoteControlAction(
+                path = LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY,
+                isSessionActive = false,
+                payload = LiveMetricsCodec.CMD_PAUSE.toByteArray(Charsets.UTF_8)
+            )
+        )
+        assertEquals(
+            WorkoutService.ACTION_STOP,
+            WearSyncService.resolveRemoteControlAction(
+                path = LiveMetricsCodec.PATH_STOP_ACTIVITY,
+                isSessionActive = true,
+                payload = null
+            )
+        )
+    }
+
+    @Test
+    fun `buildWorkoutSummary uses finishedAvgBpm and formats recorded metrics from finished WorkoutData`() {
+        val lastPoint = WorkoutPointEntity(
+            workoutId = 42L,
+            time = "00:01:02",
+            latitude = null,
+            longitude = null,
+            bpm = 68,
+            steps = 120,
+            stepsMin = 115.0,
+            distanceSteps = 95,
+            distanceGps = null,
+            speedGps = null,
+            speedSteps = 5.4,
+            altitude = null,
+            totalAscent = null,
+            totalDescent = null,
+            calorieMin = 3.4,
+            calorieSum = 4.0
+        )
+        val finishedData = WorkoutData(
+            status = WorkoutStatus.IDLE,
+            totalSeconds = 62L,
+            formattedTime = "01:02",
+            lastPoint = lastPoint,
+            maxBpm = 142,
+            avgSpeedSteps = 5.2,
+            maxSpeedSteps = 6.1,
+            sessionId = 42L,
+            isFinished = true,
+            finishedAvgBpm = 128
+        )
+        val sensors = listOf(
+            SensorConfig(WorkoutSensor.HEART_RATE.id, isVisible = true, isRecording = true),
+            SensorConfig(WorkoutSensor.STEPS.id, isVisible = true, isRecording = true),
+            SensorConfig(WorkoutSensor.DISTANCE_STEPS.id, isVisible = true, isRecording = true),
+            SensorConfig(WorkoutSensor.SPEED_STEPS.id, isVisible = true, isRecording = true),
+            SensorConfig(WorkoutSensor.CALORIES_SUM.id, isVisible = true, isRecording = true)
+        )
+
+        val summary = buildWorkoutSummary(
+            data = finishedData,
+            definitionSensors = sensors,
+            avgBpm = finishedData.finishedAvgBpm,
+            texts = TextsWearPL
+        )
+
+        assertTrue(summary.contains(TextsWearPL.SUMMARY_DURATION to "01:02"))
+        assertTrue(summary.contains(TextsWearPL.SUMMARY_AVG_HR to "128 BPM"))
+        assertTrue(summary.contains(TextsWearPL.SUMMARY_MAX_HR to "142 BPM"))
+        assertTrue(summary.contains(TextsWearPL.SUMMARY_STEPS to "120"))
+        assertTrue(summary.contains(TextsWearPL.SUMMARY_DISTANCE_STEPS to "95 m"))
+        assertTrue(summary.contains(TextsWearPL.SUMMARY_CALORIES to "4 kcal"))
+        assertFalse(summary.any { it.first == TextsWearPL.SUMMARY_DISTANCE })
     }
 }

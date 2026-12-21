@@ -105,14 +105,16 @@ class HomeViewModel @Inject constructor(
                     try {
                         val dataItems = dataClient.dataItems.await()
                         try {
-                            dataItems.forEach { item ->
-                                if (item.uri.path == LiveSessionProtocol.PATH_WORKOUT_DATA) {
-                                    val dataMap = DataMapItem.fromDataItem(item).dataMap
-                                    val ts = dataMap.getLong("timestamp", 0L)
-                                    val isFinished = dataMap.getBoolean("isFinished", false)
-                                    if (!isFinished && isFreshLiveWorkoutTimestamp(ts)) {
-                                        processWorkoutData(item)
-                                    }
+                            val latestWorkoutItem = dataItems
+                                .filter { it.uri.path == LiveSessionProtocol.PATH_WORKOUT_DATA }
+                                .maxByOrNull { DataMapItem.fromDataItem(it).dataMap.getLong("timestamp", 0L) }
+                            if (latestWorkoutItem != null) {
+                                val dataMap = DataMapItem.fromDataItem(latestWorkoutItem).dataMap
+                                val ts = dataMap.getLong("timestamp", 0L)
+                                val isFinished = dataMap.getBoolean("isFinished", false) ||
+                                    dataMap.getString("status") == LiveSessionProtocol.STATUS_FINISHED
+                                if (!isFinished && isFreshLiveWorkoutTimestamp(ts)) {
+                                    processWorkoutData(latestWorkoutItem)
                                 }
                             }
                         } finally {
@@ -198,7 +200,8 @@ class HomeViewModel @Inject constructor(
             newData[key] = dataMap.get<Any>(key).toString()
         }
         
-        val isFinished = dataMap.getBoolean("isFinished", false)
+        val isFinished = dataMap.getBoolean("isFinished", false) ||
+            dataMap.getString("status") == LiveSessionProtocol.STATUS_FINISHED
         if (isFinished) {
             _activeWorkoutData.value = null
             _activeDefinition.value = null

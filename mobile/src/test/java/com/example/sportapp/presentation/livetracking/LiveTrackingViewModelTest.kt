@@ -253,4 +253,73 @@ class LiveTrackingViewModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun `resolvePauseControlPayload sends explicit PAUSE and RESUME commands`() {
+        assertEquals(LiveSessionProtocol.CMD_PAUSE, LiveTrackingViewModel.resolvePauseControlPayload(currentlyPaused = false))
+        assertEquals(LiveSessionProtocol.CMD_RESUME, LiveTrackingViewModel.resolvePauseControlPayload(currentlyPaused = true))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `processLiveMetrics marks workout finished for current session and ignores FINISHED from another session`() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val settingsManager = mockk<MobileSettingsManager>(relaxed = true) {
+                every { settingsFlow } returns flowOf(MobileSettingsState())
+            }
+            val vm = LiveTrackingViewModel(
+                context = context,
+                liveLocationDao = mockk<LiveLocationDao>(relaxed = true),
+                repository = FakeWorkoutRepository(),
+                mobileSettingsManager = settingsManager
+            )
+
+            vm.processLiveMetrics(
+                LiveMetricsPayload(
+                    timestamp = System.currentTimeMillis(),
+                    startTime = 9_000L,
+                    definitionId = 2L,
+                    duration = "01:00",
+                    status = "PAUSED",
+                    metrics = mapOf("bpm" to "120")
+                )
+            )
+            assertTrue(vm.isPaused.value)
+            assertFalse(vm.isFinished.value)
+
+            // FINISHED from a stale/other session is ignored
+            vm.processLiveMetrics(
+                LiveMetricsPayload(
+                    timestamp = System.currentTimeMillis(),
+                    startTime = 1_234L,
+                    definitionId = 2L,
+                    duration = "00:30",
+                    status = LiveSessionProtocol.STATUS_FINISHED,
+                    metrics = emptyMap()
+                )
+            )
+            assertFalse(vm.isFinished.value)
+            assertTrue(vm.isPaused.value)
+
+            // FINISHED from the current session clears pause and ends tracking
+            vm.processLiveMetrics(
+                LiveMetricsPayload(
+                    timestamp = System.currentTimeMillis(),
+                    startTime = 9_000L,
+                    definitionId = 2L,
+                    duration = "01:02",
+                    status = LiveSessionProtocol.STATUS_FINISHED,
+                    metrics = mapOf("bpm" to "68")
+                )
+            )
+            assertTrue(vm.isFinished.value)
+            assertFalse(vm.isPaused.value)
+            assertEquals("68", vm.sensorData.value["bpm"])
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
 }

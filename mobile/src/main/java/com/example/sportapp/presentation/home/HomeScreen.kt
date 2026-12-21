@@ -52,6 +52,7 @@ fun HomeScreen(
     val activeWorkoutData by viewModel.activeWorkoutData.collectAsState()
     val activeDefinition by viewModel.activeDefinition.collectAsState()
     val formattedDuration by viewModel.formattedDuration.collectAsState()
+    val isPaused by viewModel.isPaused.collectAsState()
     
     val snackbarHostState = remember { SnackbarHostState() }
     var showSecretPopup by remember { mutableStateOf(false) }
@@ -213,6 +214,7 @@ fun HomeScreen(
                         definitionName = getLocalizedActivityName(activeDefinition?.name ?: texts.HOME_ACTIVE_WORKOUT, texts),
                         iconName = activeDefinition?.iconName ?: "DirectionsRun",
                         duration = formattedDuration,
+                        isPaused = isPaused,
                         data = activeWorkoutData ?: emptyMap(),
                         texts = texts,
                         onClick = onNavigateToLiveTracking
@@ -275,6 +277,7 @@ fun ActiveWorkoutCard(
     definitionName: String,
     iconName: String,
     duration: String,
+    isPaused: Boolean = false,
     data: Map<String, String>,
     texts: MobileTexts,
     onClick: () -> Unit
@@ -303,11 +306,21 @@ fun ActiveWorkoutCard(
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = definitionName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column {
+                        Text(
+                            text = definitionName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (isPaused) {
+                            Text(
+                                text = texts.LIVE_TRACKING_PAUSED,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                 }
                 Text(
                     text = duration,
