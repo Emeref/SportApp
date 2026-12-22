@@ -1,9 +1,15 @@
 package com.example.sportapp.data.db
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "sync_metadata")
+@Entity(
+    tableName = "sync_metadata",
+    indices = [
+        Index(value = ["localRecordId"])
+    ]
+)
 data class SyncMetadataEntity(
     @PrimaryKey val hcRecordId: String,
     val localRecordId: Long,

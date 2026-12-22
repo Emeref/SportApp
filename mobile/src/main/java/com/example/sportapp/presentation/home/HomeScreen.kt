@@ -8,8 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
@@ -27,6 +25,7 @@ import androidx.compose.ui.window.Dialog
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.MobileTexts
 import com.example.sportapp.R
+import com.example.sportapp.config.LocalFeatureFlags
 import com.example.sportapp.data.model.getLocalizedActivityName
 import com.example.sportapp.presentation.definitions.getIconForName
 import com.example.sportapp.presentation.getAppLogoRes
@@ -45,6 +44,7 @@ fun HomeScreen(
     onSettingsClick: () -> Unit
 ) {
     val texts = LocalMobileTexts.current
+    val featureFlags = LocalFeatureFlags.current
     val stats by viewModel.stats.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
     val settings by viewModel.settings.collectAsState()
@@ -52,6 +52,7 @@ fun HomeScreen(
     val activeWorkoutData by viewModel.activeWorkoutData.collectAsState()
     val activeDefinition by viewModel.activeDefinition.collectAsState()
     val formattedDuration by viewModel.formattedDuration.collectAsState()
+    val isPaused by viewModel.isPaused.collectAsState()
     
     val snackbarHostState = remember { SnackbarHostState() }
     var showSecretPopup by remember { mutableStateOf(false) }
@@ -72,10 +73,12 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.navigationEvent.collect { event ->
-            if (event == "live_tracking") {
-                onNavigateToLiveTracking()
+    if (featureFlags.isLiveTrackingEnabled) {
+        LaunchedEffect(Unit) {
+            viewModel.navigationEvent.collect { event ->
+                if (event == "live_tracking") {
+                    onNavigateToLiveTracking()
+                }
             }
         }
     }
@@ -123,7 +126,7 @@ fun HomeScreen(
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
                 LazyColumn {
-                    items(locationDefinitions) { definition ->
+                    items(locationDefinitions, key = { it.id }) { definition ->
                         ListItem(
                             headlineContent = { Text(getLocalizedActivityName(definition.name, texts)) },
                             leadingContent = {
@@ -176,53 +179,62 @@ fun HomeScreen(
             )
         },
         floatingActionButton = {
-            if (activeWorkoutData == null) {
-                FloatingActionButton(onClick = { showActivitySelection = true }) {
-                    Icon(Icons.Default.Add, contentDescription = texts.HOME_START_LIVE)
+            if (featureFlags.isLiveTrackingEnabled) {
+                if (activeWorkoutData == null) {
+                    FloatingActionButton(onClick = { showActivitySelection = true }) {
+                        Icon(Icons.Default.Add, contentDescription = texts.HOME_START_LIVE)
+                    }
+                } else {
+                    ExtendedFloatingActionButton(
+                        onClick = onNavigateToLiveTracking,
+                        icon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
+                        text = { Text(texts.HOME_RESUME_TRACKING) },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 }
-            } else {
-                ExtendedFloatingActionButton(
-                    onClick = onNavigateToLiveTracking,
-                    icon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
-                    text = { Text(texts.HOME_RESUME_TRACKING) },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+                .padding(padding),
+            contentPadding = PaddingValues(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            AnimatedVisibility(
-                visible = activeWorkoutData != null,
-                enter = expandIn(),
-                exit = shrinkOut()
-            ) {
-                ActiveWorkoutCard(
-                    definitionName = getLocalizedActivityName(activeDefinition?.name ?: texts.HOME_ACTIVE_WORKOUT, texts),
-                    iconName = activeDefinition?.iconName ?: "DirectionsRun",
-                    duration = formattedDuration,
-                    data = activeWorkoutData ?: emptyMap(),
-                    texts = texts,
-                    onClick = onNavigateToLiveTracking
+            item(key = "active_workout") {
+                AnimatedVisibility(
+                    visible = featureFlags.isLiveTrackingEnabled && activeWorkoutData != null,
+                    enter = expandIn(),
+                    exit = shrinkOut()
+                ) {
+                    ActiveWorkoutCard(
+                        definitionName = getLocalizedActivityName(activeDefinition?.name ?: texts.HOME_ACTIVE_WORKOUT, texts),
+                        iconName = activeDefinition?.iconName ?: "DirectionsRun",
+                        duration = formattedDuration,
+                        isPaused = isPaused,
+                        data = activeWorkoutData ?: emptyMap(),
+                        texts = texts,
+                        onClick = onNavigateToLiveTracking
+                    )
+                }
+            }
+
+            item(key = "period_title") {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
                 )
             }
 
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
-            )
-
             // Dynamiczne Widgety
-            activeWidgets.chunked(2).forEachIndexed { _, rowItems ->
+            items(
+                items = activeWidgets.chunked(2),
+                key = { row -> "home_widget_row_${row.joinToString("_") { it.id }}" }
+            ) { rowItems ->
                 if (rowItems.size == 2) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         WidgetFactory(rowItems[0].id, stats, Modifier.weight(1f))
@@ -234,26 +246,28 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Button(onClick = onNavigateToStats, modifier = Modifier.fillMaxWidth()) {
-                Text(texts.HOME_GENERAL_STATS)
+            item(key = "navigation_actions") {
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(onClick = onNavigateToStats, modifier = Modifier.fillMaxWidth()) {
+                    Text(texts.HOME_GENERAL_STATS)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(onClick = onNavigateToActivityList, modifier = Modifier.fillMaxWidth()) {
+                    Text(texts.HOME_WORKOUT_DETAILS)
+                }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(onClick = onNavigateToActivityList, modifier = Modifier.fillMaxWidth()) {
-                Text(texts.HOME_WORKOUT_DETAILS)
-            }
 
-            Spacer(modifier = Modifier.weight(1f))
-            
-            Image(
-                painter = painterResource(id = getAppLogoRes(settings.activeIconTier)),
-                contentDescription = texts.HOME_LOGO_DESC,
-                modifier = Modifier
-                    .height(40.dp)
-                    .padding(vertical = 8.dp)
-                    .clickable { showSecretPopup = true }
-            )
+            item(key = "footer_logo") {
+                Spacer(modifier = Modifier.height(24.dp))
+                Image(
+                    painter = painterResource(id = getAppLogoRes(settings.activeIconTier)),
+                    contentDescription = texts.HOME_LOGO_DESC,
+                    modifier = Modifier
+                        .height(40.dp)
+                        .padding(vertical = 8.dp)
+                        .clickable { showSecretPopup = true }
+                )
+            }
         }
     }
 }
@@ -263,6 +277,7 @@ fun ActiveWorkoutCard(
     definitionName: String,
     iconName: String,
     duration: String,
+    isPaused: Boolean = false,
     data: Map<String, String>,
     texts: MobileTexts,
     onClick: () -> Unit
@@ -291,11 +306,21 @@ fun ActiveWorkoutCard(
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = definitionName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column {
+                        Text(
+                            text = definitionName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (isPaused) {
+                            Text(
+                                text = texts.LIVE_TRACKING_PAUSED,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                 }
                 Text(
                     text = duration,

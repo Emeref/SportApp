@@ -171,6 +171,18 @@ interface WearTexts {
     val COMP_SUNDAY: String
 
     val TILE_HELLO: String
+    val RECOVERY_PAUSED_TITLE: String
+    val RECOVERY_PAUSED_SUBTITLE: String
+
+    // Permissions
+    val PERM_DENIED_TITLE: String
+    val PERM_DENIED_DESC: String
+    val PERM_REQUEST_BTN: String
+    val PERM_OPEN_SETTINGS: String
+    val PERM_CONTINUE_WITHOUT: String
+    val PERM_LABEL_LOCATION: String
+    val PERM_LABEL_BODY_SENSORS: String
+    val PERM_LABEL_ACTIVITY_RECOGNITION: String
 }
 
 val LocalWearTexts = staticCompositionLocalOf<WearTexts> {

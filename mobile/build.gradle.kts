@@ -17,25 +17,78 @@ android {
         applicationId = "com.example.sportapp"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        val baseVersionCode = (project.findProperty("APP_BASE_VERSION_CODE") as? String)?.toIntOrNull() ?: 1
+        require(baseVersionCode in 1..9_999) { "APP_BASE_VERSION_CODE must be in 1..9999 to prevent versionCode collision with :wear" }
+        val appVersionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "1.0.0"
+        versionCode = 10_000 + baseVersionCode
+        versionName = appVersionName
+
+        val featureProperties = Properties()
+        val featurePropertiesFile = rootProject.file("feature-flags.properties")
+        if (featurePropertiesFile.exists()) {
+            featurePropertiesFile.inputStream().use { featureProperties.load(it) }
+        }
 
         val localProperties = Properties()
         val localPropertiesFile = rootProject.file("local.properties")
         if (localPropertiesFile.exists()) {
-            localProperties.load(localPropertiesFile.inputStream())
+            localPropertiesFile.inputStream().use { localProperties.load(it) }
         }
-        manifestPlaceholders["MAPS_API_KEY"] = localProperties.getProperty("MAPS_API_KEY") ?: ""
-        
-        buildConfigField("String", "STRAVA_CLIENT_ID", "\"${localProperties.getProperty("clientId") ?: ""}\"")
-        buildConfigField("String", "STRAVA_CLIENT_SECRET", "\"${localProperties.getProperty("clientSecret") ?: ""}\"")
+        fun secretOrEnv(propKey: String, envKey: String): String {
+            return localProperties.getProperty(propKey)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: System.getenv(envKey)?.trim().orEmpty()
+        }
+        fun featureFlag(key: String, defaultValue: Boolean): Boolean {
+            val raw = localProperties.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: featureProperties.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+            return raw?.toBooleanStrictOrNull() ?: defaultValue
+        }
+
+        val isStravaEnabled = featureFlag("feature.strava.enabled", false)
+        val isHealthConnectEnabled = featureFlag("feature.health_connect.enabled", true)
+        val isSupportBillingEnabled = featureFlag("feature.support_billing.enabled", true)
+        val isBillingTestUnlockEnabled = featureFlag("feature.billing_test_unlock.enabled", true)
+        val isLiveTrackingEnabled = featureFlag("feature.live_tracking.enabled", true)
+        val isMapsEnabled = featureFlag("feature.maps.enabled", true)
+        val isWearTilesComplicationsEnabled = featureFlag("feature.wear_tiles_complications.enabled", true)
+        val isExportFitEnabled = featureFlag("feature.export_fit.enabled", true)
+        val isExportGpxEnabled = featureFlag("feature.export_gpx.enabled", true)
+        val isExportSaeEnabled = featureFlag("feature.export_sae.enabled", true)
+        val isActivityTrimEnabled = featureFlag("feature.activity_trim.enabled", true)
+        val isActivityCompareEnabled = featureFlag("feature.activity_compare.enabled", true)
+
+        val mapsApiKey = if (isMapsEnabled) secretOrEnv("MAPS_API_KEY", "MAPS_API_KEY") else ""
+        val stravaClientId = if (isStravaEnabled) secretOrEnv("clientId", "STRAVA_CLIENT_ID") else ""
+        val stravaClientSecret = if (isStravaEnabled) secretOrEnv("clientSecret", "STRAVA_CLIENT_SECRET") else ""
+
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
+        manifestPlaceholders["ENABLE_STRAVA_DEEPLINK"] = isStravaEnabled.toString()
+        manifestPlaceholders["ENABLE_HEALTH_CONNECT"] = isHealthConnectEnabled.toString()
+        manifestPlaceholders["ENABLE_LIVE_TRACKING"] = isLiveTrackingEnabled.toString()
+
+        buildConfigField("String", "STRAVA_CLIENT_ID", "\"${stravaClientId.replace("\"", "\\\"")}\"")
+        buildConfigField("String", "STRAVA_CLIENT_SECRET", "\"${stravaClientSecret.replace("\"", "\\\"")}\"")
+
+        buildConfigField("boolean", "FEATURE_STRAVA_ENABLED", isStravaEnabled.toString())
+        buildConfigField("boolean", "FEATURE_HEALTH_CONNECT_ENABLED", isHealthConnectEnabled.toString())
+        buildConfigField("boolean", "FEATURE_SUPPORT_BILLING_ENABLED", isSupportBillingEnabled.toString())
+        buildConfigField("boolean", "FEATURE_BILLING_TEST_UNLOCK_ENABLED", isBillingTestUnlockEnabled.toString())
+        buildConfigField("boolean", "FEATURE_LIVE_TRACKING_ENABLED", isLiveTrackingEnabled.toString())
+        buildConfigField("boolean", "FEATURE_MAPS_ENABLED", isMapsEnabled.toString())
+        buildConfigField("boolean", "FEATURE_WEAR_TILES_COMPLICATIONS_ENABLED", isWearTilesComplicationsEnabled.toString())
+        buildConfigField("boolean", "FEATURE_EXPORT_FIT_ENABLED", isExportFitEnabled.toString())
+        buildConfigField("boolean", "FEATURE_EXPORT_GPX_ENABLED", isExportGpxEnabled.toString())
+        buildConfigField("boolean", "FEATURE_EXPORT_SAE_ENABLED", isExportSaeEnabled.toString())
+        buildConfigField("boolean", "FEATURE_ACTIVITY_TRIM_ENABLED", isActivityTrimEnabled.toString())
+        buildConfigField("boolean", "FEATURE_ACTIVITY_COMPARE_ENABLED", isActivityCompareEnabled.toString())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -117,7 +170,7 @@ dependencies {
     // WorkManager
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.hilt.work)
-    ksp("androidx.hilt:hilt-compiler:1.2.0")
+    ksp(libs.androidx.hilt.compiler)
 
     // Network
     implementation(libs.retrofit.core)
@@ -144,6 +197,8 @@ dependencies {
     testImplementation(libs.mockk.android)
     testImplementation(libs.turbine)
     testImplementation("androidx.work:work-testing:2.9.0")
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.ui.test.junit4)
 
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

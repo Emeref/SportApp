@@ -18,6 +18,8 @@ import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.foundation.rememberSwipeToDismissBoxState
 import androidx.wear.compose.material.*
 import com.example.sportapp.LocalWearTexts
+import com.example.sportapp.presentation.components.LocalIsAmbient
+import com.example.sportapp.presentation.components.wearRotaryScroll
 
 @Composable
 fun WorkoutSummaryScreen(
@@ -26,6 +28,7 @@ fun WorkoutSummaryScreen(
     onConfirm: () -> Unit
 ) {
     val texts = LocalWearTexts.current
+    val isAmbient = LocalIsAmbient.current
     val listState = rememberScalingLazyListState()
     // Używamy foundation.rememberSwipeToDismissBoxState i blokujemy zmianę stanu, aby wyłączyć gest wyjścia
     val swipeState = rememberSwipeToDismissBoxState(
@@ -43,7 +46,7 @@ fun WorkoutSummaryScreen(
                 }
             ) {
                 ScalingLazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().wearRotaryScroll(listState),
                     state = listState,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -71,7 +74,7 @@ fun WorkoutSummaryScreen(
                         Text(
                             text = title,
                             style = MaterialTheme.typography.title2,
-                            color = MaterialTheme.colors.primary,
+                            color = if (isAmbient) Color.White else MaterialTheme.colors.primary,
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
                     }

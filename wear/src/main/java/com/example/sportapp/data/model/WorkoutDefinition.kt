@@ -1,5 +1,6 @@
 package com.example.sportapp.data.model
 
+import androidx.annotation.Keep
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.sportapp.TextsWearPL
@@ -58,12 +59,14 @@ fun createDefaultWorkoutDefinition(): WorkoutDefinition {
     )
 }
 
+@Keep
 data class SensorConfig(
     val sensorId: String,
     val isVisible: Boolean,
     val isRecording: Boolean
 )
 
+@Keep
 @Entity(tableName = "workout_definitions")
 data class WorkoutDefinition(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

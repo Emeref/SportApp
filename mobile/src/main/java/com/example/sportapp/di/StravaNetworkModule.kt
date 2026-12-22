@@ -1,5 +1,6 @@
 package com.example.sportapp.di
 
+import com.example.sportapp.BuildConfig
 import com.example.sportapp.data.strava.api.StravaAuthApi
 import com.example.sportapp.data.strava.api.StravaUploadApi
 import com.example.sportapp.data.strava.network.StravaAuthenticator
@@ -25,7 +26,12 @@ object StravaNetworkModule {
     @Singleton
     fun provideHttpLoggingInterceptor(): HttpLoggingInterceptor {
         return HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            level = if (BuildConfig.DEBUG) {
+                HttpLoggingInterceptor.Level.BASIC
+            } else {
+                HttpLoggingInterceptor.Level.NONE
+            }
+            redactHeader("Authorization")
         }
     }
 

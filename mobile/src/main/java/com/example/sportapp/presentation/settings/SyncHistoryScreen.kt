@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.sportapp.LocalMobileTexts
+import com.example.sportapp.config.LocalFeatureFlags
 import com.example.sportapp.data.db.SyncMetadataDao
 import java.text.SimpleDateFormat
 import java.util.*
@@ -21,7 +22,11 @@ fun SyncHistoryScreen(
     onBack: () -> Unit
 ) {
     val texts = LocalMobileTexts.current
-    val history by syncMetadataDao.getAllFlow().collectAsState(initial = emptyList())
+    val featureFlags = LocalFeatureFlags.current
+    val rawHistory by syncMetadataDao.getAllFlow().collectAsState(initial = emptyList())
+    val history = remember(rawHistory, featureFlags) {
+        filterSyncHistoryByFlags(rawHistory, featureFlags)
+    }
     val sdf = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
 
     Scaffold(

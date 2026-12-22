@@ -172,4 +172,16 @@ object TextsWearFR : WearTexts {
     override val STATS_WIDGET_MAX_CALORIES = "Brûlage calorique max"
     override val STATS_WIDGET_MAX_AVG_CADENCE = "Cadence moyenne max"
     override val STATS_WIDGET_MAX_AVG_SPEED = "Vitesse moyenne max"
+    override val RECOVERY_PAUSED_TITLE = "Entraînement en pause"
+    override val RECOVERY_PAUSED_SUBTITLE = "Reprendre ou terminer et enregistrer ?"
+
+    // Permissions
+    override val PERM_DENIED_TITLE = "Autorisations manquantes"
+    override val PERM_DENIED_DESC = "Requis pour capteurs"
+    override val PERM_REQUEST_BTN = "Autoriser"
+    override val PERM_OPEN_SETTINGS = "Paramètres"
+    override val PERM_CONTINUE_WITHOUT = "Continuer sans"
+    override val PERM_LABEL_LOCATION = "GPS"
+    override val PERM_LABEL_BODY_SENSORS = "Pouls"
+    override val PERM_LABEL_ACTIVITY_RECOGNITION = "Pas"
 }

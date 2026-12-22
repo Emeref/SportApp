@@ -24,6 +24,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.sportapp.config.FeatureFlagProvider
+import com.example.sportapp.config.LocalFeatureFlags
 import com.example.sportapp.presentation.navigation.Screen
 import com.example.sportapp.presentation.definitions.WorkoutDefinitionEditScreen
 import com.example.sportapp.presentation.definitions.WorkoutDefinitionListScreen
@@ -62,6 +64,12 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var syncMetadataDao: SyncMetadataDao
+
+    @Inject
+    lateinit var featureFlagProvider: FeatureFlagProvider
+
+    @Inject
+    lateinit var iconManager: IconManager
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -103,9 +111,18 @@ class MainActivity : ComponentActivity() {
                 permissionLauncher.launch(permissions.toTypedArray())
             }
 
+            LaunchedEffect(featureFlagProvider.isSupportBillingEnabled, settingsState.activeIconTier) {
+                val effectiveTier = iconManager.resolveEffectiveTier(settingsState.activeIconTier)
+                iconManager.setActiveTier(effectiveTier)
+                if (!featureFlagProvider.isSupportBillingEnabled && settingsState.activeIconTier != 0) {
+                    settingsManager.updateActiveIconTier(0)
+                }
+            }
+
             CompositionLocalProvider(
                 LocalMobileTexts provides texts,
-                LocalAppLanguage provides settingsState.language
+                LocalAppLanguage provides settingsState.language,
+                LocalFeatureFlags provides featureFlagProvider.flags
             ) {
                 SportAppTheme(themeMode = settingsState.themeMode) {
                     Surface(
@@ -130,9 +147,9 @@ class MainActivity : ComponentActivity() {
                                             navController.navigate(Screen.ActivityList.route) 
                                         }
                                     },
-                                    onNavigateToLiveTracking = { 
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.navigate("live_tracking") 
+                                    onNavigateToLiveTracking = {
+                                        if (featureFlagProvider.isLiveTrackingEnabled && backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                            navController.navigate("live_tracking")
                                         }
                                     },
                                     onSettingsClick = { 
@@ -142,16 +159,18 @@ class MainActivity : ComponentActivity() {
                                     }
                                 )
                             }
-                            composable("live_tracking") { backStackEntry ->
-                                val liveTrackingViewModel: LiveTrackingViewModel = hiltViewModel()
-                                LiveTrackingScreen(
-                                    viewModel = liveTrackingViewModel,
-                                    onBack = { 
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.popBackStack() 
+                            if (featureFlagProvider.isLiveTrackingEnabled) {
+                                composable("live_tracking") { backStackEntry ->
+                                    val liveTrackingViewModel: LiveTrackingViewModel = hiltViewModel()
+                                    LiveTrackingScreen(
+                                        viewModel = liveTrackingViewModel,
+                                        onBack = {
+                                            if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                                navController.popBackStack()
+                                            }
                                         }
-                                    }
-                                )
+                                    )
+                                }
                             }
                             composable("settings") { backStackEntry ->
                                 SettingsScreen(
@@ -194,100 +213,106 @@ class MainActivity : ComponentActivity() {
                                             navController.navigate("language_selection") 
                                         }
                                     },
-                                    onNavigateToSync = { 
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.navigate("sync_settings") 
+                                    onNavigateToSync = {
+                                        if (featureFlagProvider.isHealthConnectEnabled && backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                            navController.navigate("sync_settings")
                                         }
                                     },
-                                    onNavigateToStrava = { 
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.navigate("strava_settings") 
+                                    onNavigateToStrava = {
+                                        if (featureFlagProvider.isStravaEnabled && backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                            navController.navigate("strava_settings")
                                         }
                                     },
                                     onNavigateToSupport = {
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.navigate("support") 
+                                        if (featureFlagProvider.isSupportBillingEnabled && backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                            navController.navigate("support")
                                         }
                                     }
                                 )
                             }
-                            composable("support") { backStackEntry ->
-                                SupportScreen(
-                                    onBack = {
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.popBackStack()
-                                        }
-                                    }
-                                )
-                            }
-                            composable("strava_settings") { backStackEntry ->
-                                StravaSettingsScreen(
-                                    stravaStorage = stravaStorage,
-                                    settingsManager = settingsManager,
-                                    syncMetadataDao = syncMetadataDao,
-                                    onBack = { 
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.popBackStack() 
-                                        }
-                                    }
-                                )
-                            }
-                            composable("sync_settings") { backStackEntry ->
-                                HealthConnectSettingsScreen(
-                                    initialState = settingsState,
-                                    onSave = { updatedSettings ->
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            scope.launch {
-                                                settingsManager.saveSettings(updatedSettings)
+                            if (featureFlagProvider.isSupportBillingEnabled) {
+                                composable("support") { backStackEntry ->
+                                    SupportScreen(
+                                        onBack = {
+                                            if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
                                                 navController.popBackStack()
                                             }
                                         }
-                                    },
-                                    onCancel = { 
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.popBackStack() 
-                                        }
-                                    },
-                                    onNavigateToSyncStatus = { 
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.navigate("sync_status") 
-                                        }
-                                    },
-                                    onNavigateToExerciseImport = { 
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.navigate("exercise_import") 
-                                        }
-                                    },
-                                    settingsManager = settingsManager
-                                )
+                                    )
+                                }
                             }
-                            composable("sync_status") { backStackEntry ->
-                                SyncStatusScreen(
-                                    onBack = { 
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.popBackStack()
+                            if (featureFlagProvider.isStravaEnabled) {
+                                composable("strava_settings") { backStackEntry ->
+                                    StravaSettingsScreen(
+                                        stravaStorage = stravaStorage,
+                                        settingsManager = settingsManager,
+                                        syncMetadataDao = syncMetadataDao,
+                                        onBack = {
+                                            if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                                navController.popBackStack()
+                                            }
                                         }
-                                    }
-                                )
+                                    )
+                                }
                             }
-                            composable("sync_history") { backStackEntry ->
-                                SyncHistoryScreen(
-                                    syncMetadataDao = syncMetadataDao,
-                                    onBack = { 
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.popBackStack() 
+                            if (featureFlagProvider.isHealthConnectEnabled) {
+                                composable("sync_settings") { backStackEntry ->
+                                    HealthConnectSettingsScreen(
+                                        initialState = settingsState,
+                                        onSave = { updatedSettings ->
+                                            if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                                scope.launch {
+                                                    settingsManager.saveSettings(updatedSettings)
+                                                    navController.popBackStack()
+                                                }
+                                            }
+                                        },
+                                        onCancel = {
+                                            if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                                navController.popBackStack()
+                                            }
+                                        },
+                                        onNavigateToSyncStatus = {
+                                            if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                                navController.navigate("sync_status")
+                                            }
+                                        },
+                                        onNavigateToExerciseImport = {
+                                            if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                                navController.navigate("exercise_import")
+                                            }
+                                        },
+                                        settingsManager = settingsManager
+                                    )
+                                }
+                                composable("sync_status") { backStackEntry ->
+                                    SyncStatusScreen(
+                                        onBack = {
+                                            if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                                navController.popBackStack()
+                                            }
                                         }
-                                    }
-                                )
-                            }
-                            composable("exercise_import") { backStackEntry ->
-                                ExerciseImportScreen(
-                                    onNavigateBack = { 
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.popBackStack() 
+                                    )
+                                }
+                                composable("sync_history") { backStackEntry ->
+                                    SyncHistoryScreen(
+                                        syncMetadataDao = syncMetadataDao,
+                                        onBack = {
+                                            if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                                navController.popBackStack()
+                                            }
                                         }
-                                    }
-                                )
+                                    )
+                                }
+                                composable("exercise_import") { backStackEntry ->
+                                    ExerciseImportScreen(
+                                        onNavigateBack = {
+                                            if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                                navController.popBackStack()
+                                            }
+                                        }
+                                    )
+                                }
                             }
                             composable("definitions") { backStackEntry ->
                                 val viewModel: WorkoutDefinitionViewModel = hiltViewModel()
@@ -444,12 +469,12 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onNavigateToTrim = { id ->
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                        if (featureFlagProvider.isActivityTrimEnabled && backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
                                             navController.navigate("activity_trim/$id")
                                         }
                                     },
                                     onNavigateToCompare = { id1, id2 ->
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                        if (featureFlagProvider.isActivityCompareEnabled && backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
                                             navController.navigate("compare/$id1,$id2")
                                         }
                                     },
@@ -503,27 +528,31 @@ class MainActivity : ComponentActivity() {
                                     }
                                 )
                             }
-                            composable("activity_trim/{activityId}") { backStackEntry ->
-                                val viewModel: ActivityTrimViewModel = hiltViewModel()
-                                ActivityTrimScreen(
-                                    viewModel = viewModel,
-                                    onNavigateBack = { 
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.popBackStack() 
+                            if (featureFlagProvider.isActivityTrimEnabled) {
+                                composable("activity_trim/{activityId}") { backStackEntry ->
+                                    val viewModel: ActivityTrimViewModel = hiltViewModel()
+                                    ActivityTrimScreen(
+                                        viewModel = viewModel,
+                                        onNavigateBack = {
+                                            if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                                navController.popBackStack()
+                                            }
                                         }
-                                    }
-                                )
+                                    )
+                                }
                             }
-                            composable("compare/{id1},{id2}") { backStackEntry ->
-                                val viewModel: ActivityCompareViewModel = hiltViewModel()
-                                ActivityCompareScreen(
-                                    viewModel = viewModel,
-                                    onNavigateBack = { 
-                                        if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                                            navController.popBackStack() 
+                            if (featureFlagProvider.isActivityCompareEnabled) {
+                                composable("compare/{id1},{id2}") { backStackEntry ->
+                                    val viewModel: ActivityCompareViewModel = hiltViewModel()
+                                    ActivityCompareScreen(
+                                        viewModel = viewModel,
+                                        onNavigateBack = {
+                                            if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                                navController.popBackStack()
+                                            }
                                         }
-                                    }
-                                )
+                                    )
+                                }
                             }
                         }
                     }
@@ -533,15 +562,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleStravaCallback(intent: Intent?) {
+        if (!featureFlagProvider.isStravaEnabled) {
+            if (intent?.data?.scheme == "sportapp" && intent.data?.host == "strava") {
+                intent.data = null
+            }
+            return
+        }
         val data: Uri? = intent?.data
         if (data != null && data.scheme == "sportapp" && data.host == "strava") {
+            intent.data = null
+            val clientId = BuildConfig.STRAVA_CLIENT_ID.trim()
+            val clientSecret = BuildConfig.STRAVA_CLIENT_SECRET.trim()
+            if (clientId.isBlank() || clientSecret.isBlank()) return
+
             val code = data.getQueryParameter("code")
-            if (code != null) {
+            val state = data.getQueryParameter("state")
+            if (!code.isNullOrBlank()) {
                 activityScope.launch {
                     try {
+                        if (!stravaStorage.consumePendingOAuthState(state)) {
+                            Log.w("StravaAuth", "Rejected OAuth callback due to invalid or expired state")
+                            return@launch
+                        }
                         val response = stravaAuthApi.exchangeToken(
-                            clientId = BuildConfig.STRAVA_CLIENT_ID,
-                            clientSecret = BuildConfig.STRAVA_CLIENT_SECRET,
+                            clientId = clientId,
+                            clientSecret = clientSecret,
                             code = code,
                             grantType = "authorization_code"
                         )

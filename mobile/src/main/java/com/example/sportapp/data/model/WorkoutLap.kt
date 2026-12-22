@@ -1,11 +1,13 @@
 package com.example.sportapp.data.model
 
+import androidx.annotation.Keep
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.sportapp.data.db.WorkoutEntity
 
+@Keep
 @Entity(
     tableName = "workout_laps",
     foreignKeys = [

@@ -656,4 +656,18 @@ object TextsMobileFR : MobileTexts {
     override val FILTER_DISTANCE_STEPS = "Distance (pas)"
     override val FILTER_DURATION = "Durée"
     override val FILTER_RESET = "Réinitialiser"
+
+    // Live Tracking - remote controls (B6)
+    override val LIVE_TRACKING_ACTION_PAUSE = "Pause"
+    override val LIVE_TRACKING_ACTION_RESUME = "Reprendre"
+    override val LIVE_TRACKING_ACTION_STOP = "Terminer l'entraînement"
+    override val LIVE_TRACKING_STOP_CONFIRM_TITLE = "Terminer l'entraînement ?"
+    override val LIVE_TRACKING_STOP_CONFIRM_DESC = "L'entraînement sera terminé et enregistré sur la montre."
+
+    // Permissions & MAP phone-only clarification (Krok 6.1, 6.2)
+    override val PERM_LOCATION_DENIED_TITLE = "Localisation non autorisée"
+    override val PERM_LOCATION_DENIED_DESC = "Activez la localisation dans les paramètres pour afficher la carte en direct et enregistrer le tracé GPS."
+    override val PERM_OPEN_SETTINGS = "Ouvrir les paramètres"
+    override val PERM_CONTINUE_WITHOUT_MAP = "Continuer sans carte"
+    override val DEF_MAP_PHONE_ONLY_NOTE = "Enregistrement GPS et aperçu carte sur téléphone uniquement (jamais sur la montre)."
 }

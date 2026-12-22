@@ -1,6 +1,7 @@
 package com.example.sportapp.presentation.settings
 
 import android.content.Context
+import androidx.annotation.Keep
 import androidx.compose.ui.graphics.Color
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
@@ -31,10 +32,12 @@ import javax.inject.Singleton
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
+@Keep
 enum class ScreenBehavior {
     KEEP_SCREEN_ON, AMBIENT, SYSTEM
 }
 
+@Keep
 enum class AppLanguage(val code: String, val label: String, val texts: WearTexts) {
     GERMAN("de", "Deutsch", TextsWearDE),
     ENGLISH("en", "English", TextsWearEN),
@@ -193,6 +196,7 @@ class SettingsManager @Inject constructor(
     }
 }
 
+@Keep
 data class UserSettings(
     val clockColor: Color?,
     val healthData: HealthData,

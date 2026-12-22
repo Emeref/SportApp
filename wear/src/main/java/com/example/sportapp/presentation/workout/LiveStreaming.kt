@@ -1,0 +1,207 @@
+package com.example.sportapp.presentation.workout
+
+import androidx.annotation.Keep
+import com.example.sportapp.data.db.WorkoutPointEntity
+import com.example.sportapp.data.model.WorkoutDefinition
+import com.example.sportapp.data.model.WorkoutSensor
+import com.google.gson.Gson
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Sprzęt zegarka wymagany przez aktywną definicję sportu (B1, PERF-02).
+ * GPS uruchamiany wyłącznie dla trasy/dystansu/prędkości GPS albo jednorazowo do kalibracji barometru.
+ */
+data class RequiredWorkoutHardware(
+    val heartRate: Boolean,
+    val stepCounter: Boolean,
+    val pressure: Boolean,
+    val gps: Boolean,
+    val gpsOnlyForAltitudeCalibration: Boolean
+)
+
+object WorkoutHardwarePlanner {
+    private val HEART_RATE_SENSORS = setOf(
+        WorkoutSensor.HEART_RATE, WorkoutSensor.CALORIES_SUM, WorkoutSensor.CALORIES_PER_MINUTE
+    )
+    private val STEP_SENSORS = setOf(
+        WorkoutSensor.STEPS, WorkoutSensor.STEPS_PER_MINUTE, WorkoutSensor.DISTANCE_STEPS, WorkoutSensor.SPEED_STEPS
+    )
+    private val ALTITUDE_SENSORS = setOf(
+        WorkoutSensor.ALTITUDE, WorkoutSensor.TOTAL_ASCENT, WorkoutSensor.TOTAL_DESCENT
+    )
+    private val GPS_TRACK_SENSORS = setOf(
+        WorkoutSensor.MAP, WorkoutSensor.DISTANCE_GPS, WorkoutSensor.SPEED_GPS
+    )
+
+    fun resolve(definition: WorkoutDefinition?): RequiredWorkoutHardware {
+        if (definition == null) {
+            return RequiredWorkoutHardware(
+                heartRate = true,
+                stepCounter = true,
+                pressure = true,
+                gps = true,
+                gpsOnlyForAltitudeCalibration = false
+            )
+        }
+        val recordingIds = definition.sensors.filter { it.isRecording }.map { it.sensorId }.toSet()
+        fun any(sensors: Set<WorkoutSensor>) = sensors.any { it.id in recordingIds }
+
+        val needsAltitude = any(ALTITUDE_SENSORS)
+        val needsGpsTrack = any(GPS_TRACK_SENSORS)
+        return RequiredWorkoutHardware(
+            heartRate = any(HEART_RATE_SENSORS),
+            stepCounter = any(STEP_SENSORS),
+            pressure = needsAltitude || WorkoutSensor.PRESSURE.id in recordingIds,
+            gps = needsGpsTrack || needsAltitude,
+            gpsOnlyForAltitudeCalibration = needsAltitude && !needsGpsTrack
+        )
+    }
+}
+
+/** Tryb pracy GPS zegarka (PERF-02 / Pre-Mortem PM2). */
+enum class WatchGpsMode {
+    OFF,
+    ACTIVE_HIGH_ACCURACY,
+    PAUSED_KEEP_WARM
+}
+
+/**
+ * Rejestr subskrypcji telefonów na metryki na żywo (B6). Telefon odnawia subskrypcję co ~25 s,
+ * a zegarek wysyła `/live_metrics` wyłącznie do węzłów z ważną subskrypcją.
+ */
+@Singleton
+class LiveSubscriptionRegistry @Inject constructor() {
+    private val expiryByNode = ConcurrentHashMap<String, Long>()
+    private val pendingBackfill: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    fun subscribe(nodeId: String, nowMillis: Long, requestBackfill: Boolean) {
+        val wasActive = (expiryByNode[nodeId] ?: 0L) > nowMillis
+        expiryByNode[nodeId] = nowMillis + SUBSCRIPTION_TTL_MS
+        if (!wasActive || requestBackfill) {
+            pendingBackfill.add(nodeId)
+        }
+    }
+
+    fun unsubscribe(nodeId: String) {
+        expiryByNode.remove(nodeId)
+        pendingBackfill.remove(nodeId)
+    }
+
+    fun activeSubscribers(nowMillis: Long): List<String> {
+        expiryByNode.entries.removeIf { it.value <= nowMillis }
+        return expiryByNode.keys.toList()
+    }
+
+    fun drainPendingBackfill(nowMillis: Long): List<String> {
+        val active = activeSubscribers(nowMillis).toSet()
+        val drained = mutableListOf<String>()
+        val iterator = pendingBackfill.iterator()
+        while (iterator.hasNext()) {
+            val nodeId = iterator.next()
+            iterator.remove()
+            if (nodeId in active) drained.add(nodeId)
+        }
+        return drained
+    }
+
+    fun requeueBackfillIfActive(nodeId: String, nowMillis: Long) {
+        if ((expiryByNode[nodeId] ?: 0L) > nowMillis) {
+            pendingBackfill.add(nodeId)
+        }
+    }
+
+    fun clear() {
+        expiryByNode.clear()
+        pendingBackfill.clear()
+    }
+
+    companion object {
+        const val SUBSCRIPTION_TTL_MS = 60_000L
+    }
+}
+
+@Keep
+data class LiveMetricsPayload(
+    val timestamp: Long,
+    val startTime: Long,
+    val definitionId: Long,
+    val duration: String,
+    val status: String,
+    val metrics: Map<String, String>
+)
+
+@Keep
+data class LiveTraceBackfillPayload(
+    val startTime: Long,
+    val currentElapsedSeconds: Long,
+    /** Każdy element: [lat, lon, elapsedSeconds] */
+    val points: List<List<Double>>
+)
+
+object LiveMetricsCodec {
+    const val PATH_SUBSCRIBE_LIVE = "/subscribe_live"
+    const val PATH_UNSUBSCRIBE_LIVE = "/unsubscribe_live"
+    const val PATH_LIVE_METRICS = "/live_metrics"
+    const val PATH_LIVE_TRACE_BACKFILL = "/live_trace_backfill"
+    const val PATH_PAUSE_RESUME_ACTIVITY = "/pause_resume_activity"
+    const val PATH_STOP_ACTIVITY = "/stop_activity"
+    const val CMD_PAUSE = "PAUSE"
+    const val CMD_RESUME = "RESUME"
+    const val STATUS_FINISHED = "FINISHED"
+    const val LIVE_METRICS_INTERVAL_MS = 3_000L
+    const val MAX_BACKFILL_POINTS = 1_500
+
+    private val gson = Gson()
+
+    /** Format metryk zgodny z dotychczasowym `/workout_data` (klucze = `WorkoutSensor.id`). */
+    fun buildMetricsMap(point: WorkoutPointEntity?): Map<String, String> {
+        if (point == null) return emptyMap()
+        val map = LinkedHashMap<String, String>()
+        point.bpm?.let { map[WorkoutSensor.HEART_RATE.id] = it.toString() }
+        point.distanceGps?.let { map[WorkoutSensor.DISTANCE_GPS.id] = String.format(Locale.US, "%.2f km", it / 1000.0) }
+        point.speedGps?.let { map[WorkoutSensor.SPEED_GPS.id] = String.format(Locale.US, "%.1f km/h", it) }
+        point.altitude?.let { map[WorkoutSensor.ALTITUDE.id] = String.format(Locale.US, "%.0f m", it) }
+        point.calorieSum?.let { map[WorkoutSensor.CALORIES_SUM.id] = it.toInt().toString() }
+        point.calorieMin?.let { map[WorkoutSensor.CALORIES_PER_MINUTE.id] = String.format(Locale.US, "%.1f", it) }
+        point.steps?.let { map[WorkoutSensor.STEPS.id] = it.toString() }
+        point.stepsMin?.let { map[WorkoutSensor.STEPS_PER_MINUTE.id] = it.toInt().toString() }
+        point.totalAscent?.let { map[WorkoutSensor.TOTAL_ASCENT.id] = String.format(Locale.US, "+%.0f m", it) }
+        point.totalDescent?.let { map[WorkoutSensor.TOTAL_DESCENT.id] = String.format(Locale.US, "-%.0f m", it) }
+        point.pressure?.let { map[WorkoutSensor.PRESSURE.id] = String.format(Locale.US, "%.1f hPa", it) }
+        point.distanceSteps?.let { map[WorkoutSensor.DISTANCE_STEPS.id] = String.format(Locale.US, "%.2f km", it / 1000.0) }
+        point.speedSteps?.let { map[WorkoutSensor.SPEED_STEPS.id] = String.format(Locale.US, "%.1f km/h", it) }
+        return map
+    }
+
+    fun encodeMetrics(payload: LiveMetricsPayload): ByteArray = gson.toJson(payload).toByteArray(Charsets.UTF_8)
+
+    fun encodeBackfill(payload: LiveTraceBackfillPayload): ByteArray = gson.toJson(payload).toByteArray(Charsets.UTF_8)
+
+    /**
+     * Buduje jednorazowy ślad GPS sprzed otwarcia ekranu na telefonie, zdecymowany równomiernie do
+     * [maxPoints] z zachowaniem pierwszego i ostatniego punktu (limit rozmiaru wiadomości MessageClient).
+     */
+    fun buildBackfillPoints(points: List<WorkoutPointEntity>, maxPoints: Int = MAX_BACKFILL_POINTS): List<List<Double>> {
+        val gpsPoints = points.mapNotNull { p ->
+            val lat = p.latitude
+            val lon = p.longitude
+            if (lat != null && lon != null) {
+                Triple(lat, lon, OrphanedWorkoutRecoveryManager.parseElapsedSeconds(p.time).toDouble())
+            } else {
+                null
+            }
+        }
+        if (gpsPoints.isEmpty() || maxPoints <= 0) return emptyList()
+        val sampled = if (gpsPoints.size <= maxPoints) {
+            gpsPoints
+        } else {
+            val step = (gpsPoints.size - 1).toDouble() / (maxPoints - 1).coerceAtLeast(1)
+            (0 until maxPoints).map { i -> gpsPoints[(i * step).toInt().coerceAtMost(gpsPoints.lastIndex)] }
+                .let { if (it.last() != gpsPoints.last()) it.dropLast(1) + gpsPoints.last() else it }
+        }
+        return sampled.map { (lat, lon, elapsed) -> listOf(lat, lon, elapsed) }
+    }
+}

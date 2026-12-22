@@ -37,7 +37,15 @@ class LiveTrackingService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val CHANNEL_ID = "live_tracking_channel"
         const val ACTION_START = "ACTION_START"
+        const val ACTION_PAUSE = "ACTION_PAUSE"
+        const val ACTION_RESUME = "ACTION_RESUME"
         const val ACTION_STOP = "ACTION_STOP"
+        const val EXTRA_SESSION_START_TIME = "EXTRA_SESSION_START_TIME"
+
+        @Volatile
+        private var serviceRunning: Boolean = false
+
+        fun isServiceRunning(): Boolean = serviceRunning
     }
 
     inner class LocalBinder : Binder() {
@@ -63,10 +71,31 @@ class LiveTrackingService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
-        if (intent?.action == ACTION_STOP) {
-            stopTracking()
-        } else {
-            startTrackingInternal()
+        when (intent?.action) {
+            ACTION_STOP -> stopTracking()
+            ACTION_PAUSE -> {
+                serviceRunning = true
+                pauseTracking()
+            }
+            ACTION_RESUME -> {
+                serviceRunning = true
+                startTrackingInternal()
+            }
+            else -> {
+                serviceRunning = true
+                val sessionStartTime = intent?.getLongExtra(EXTRA_SESSION_START_TIME, 0L) ?: 0L
+                val cleanupCutoff = when {
+                    sessionStartTime > 0L -> sessionStartTime
+                    !isTracking && intent?.action == ACTION_START -> System.currentTimeMillis()
+                    else -> 0L
+                }
+                if (cleanupCutoff > 0L) {
+                    serviceScope.launch {
+                        liveLocationDao.deletePointsBefore(cleanupCutoff)
+                    }
+                }
+                startTrackingInternal()
+            }
         }
         return START_STICKY
     }
@@ -114,12 +143,22 @@ class LiveTrackingService : Service() {
         }
     }
 
+    private fun pauseTracking() {
+        locationCallback?.let {
+            fusedLocationClient.removeLocationUpdates(it)
+        }
+        locationCallback = null
+        isTracking = false
+    }
+
     private fun stopTracking() {
         locationCallback?.let {
             fusedLocationClient.removeLocationUpdates(it)
         }
+        locationCallback = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         isTracking = false
+        serviceRunning = false
         stopSelf()
     }
 
@@ -156,7 +195,13 @@ class LiveTrackingService : Service() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
+        locationCallback?.let {
+            fusedLocationClient.removeLocationUpdates(it)
+        }
+        locationCallback = null
+        isTracking = false
+        serviceRunning = false
         serviceScope.cancel()
+        super.onDestroy()
     }
 }

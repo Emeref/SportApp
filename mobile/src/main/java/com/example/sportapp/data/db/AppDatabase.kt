@@ -17,7 +17,7 @@ import com.example.sportapp.data.model.WorkoutLap
         SyncMetadataEntity::class,
         LiveLocationPoint::class
     ], 
-    version = 25
+    version = 26
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -187,6 +187,15 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_24_25 = object : Migration(24, 25) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE workouts ADD COLUMN isExportedToStrava INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workouts_startTime` ON `workouts` (`startTime`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workouts_activityName` ON `workouts` (`activityName`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workouts_isSynced_isFinished` ON `workouts` (`isSynced`, `isFinished`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workout_points_workoutId` ON `workout_points` (`workoutId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_metadata_localRecordId` ON `sync_metadata` (`localRecordId`)")
             }
         }
     }

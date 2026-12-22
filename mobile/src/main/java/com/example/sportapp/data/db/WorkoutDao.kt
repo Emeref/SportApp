@@ -1,5 +1,6 @@
 package com.example.sportapp.data.db
 
+import androidx.annotation.Keep
 import androidx.room.*
 import com.example.sportapp.data.model.WorkoutLap
 import kotlinx.coroutines.flow.Flow
@@ -121,4 +122,168 @@ interface WorkoutDao {
         deletePointsForWorkout(workout.id)
         insertPoints(points)
     }
+
+    @Transaction
+    suspend fun insertWorkoutWithPointsAndLaps(
+        workout: WorkoutEntity,
+        points: List<WorkoutPointEntity>,
+        laps: List<WorkoutLap>
+    ): Long {
+        val workoutId = insertWorkout(workout)
+        if (points.isNotEmpty()) {
+            insertPoints(points.map { it.copy(workoutId = workoutId) })
+        }
+        if (laps.isNotEmpty()) {
+            insertLaps(laps.map { it.copy(workoutId = workoutId) })
+        }
+        return workoutId
+    }
+
+    @Query("SELECT * FROM workouts WHERE startTime = :startTime AND activityName = :activityName LIMIT 1")
+    suspend fun getWorkoutByStartTimeAndName(startTime: Long, activityName: String): WorkoutEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertWorkoutAbortOnConflict(workout: WorkoutEntity): Long
+
+    @Transaction
+    suspend fun upsertSyncedWorkoutPreservingRelations(
+        incoming: WorkoutEntity,
+        points: List<WorkoutPointEntity>,
+        generatedLapsProvider: (Long, List<WorkoutPointEntity>) -> List<WorkoutLap>?
+    ): Long {
+        val existing = getWorkoutByStartTimeAndName(incoming.startTime, incoming.activityName)
+        return if (existing != null) {
+            val localId = existing.id
+            val merged = incoming.copy(
+                id = localId,
+                autoLapDistance = incoming.autoLapDistance ?: existing.autoLapDistance,
+                hcSessionId = existing.hcSessionId ?: incoming.hcSessionId,
+                isExportedToStrava = existing.isExportedToStrava || incoming.isExportedToStrava,
+                isSynced = true
+            )
+            // Pure SQL UPDATE avoids ON DELETE CASCADE on workout_laps
+            updateWorkout(merged)
+            deletePointsForWorkout(localId)
+            val mappedPoints = points.map { it.copy(id = 0, workoutId = localId) }
+            if (mappedPoints.isNotEmpty()) {
+                insertPoints(mappedPoints)
+            }
+            val generatedLaps = generatedLapsProvider(localId, mappedPoints)
+            if (generatedLaps != null) {
+                updateLapsForWorkout(localId, generatedLaps)
+            }
+            localId
+        } else {
+            val canKeepWearId = incoming.id > 0L && !existsById(incoming.id)
+            val toInsert = if (canKeepWearId) {
+                incoming.copy(isSynced = true)
+            } else {
+                incoming.copy(id = 0L, isSynced = true)
+            }
+            val localId = insertWorkoutAbortOnConflict(toInsert)
+            val mappedPoints = points.map { it.copy(id = 0, workoutId = localId) }
+            if (mappedPoints.isNotEmpty()) {
+                insertPoints(mappedPoints)
+            }
+            val generatedLaps = generatedLapsProvider(localId, mappedPoints)
+            if (!generatedLaps.isNullOrEmpty()) {
+                insertLaps(generatedLaps)
+            }
+            localId
+        }
+    }
+
+    @Transaction
+    suspend fun trimWorkoutWithLaps(
+        workout: WorkoutEntity,
+        startId: Long,
+        endId: Long,
+        updatedPoints: List<WorkoutPointEntity>,
+        updatedLaps: List<WorkoutLap>
+    ) {
+        deletePointsOutsideRange(workout.id, startId, endId)
+        insertPoints(updatedPoints)
+        updateWorkout(workout)
+        updateLapsForWorkout(workout.id, updatedLaps)
+    }
+
+    @Query("""
+        SELECT
+            COUNT(*) AS count,
+            COALESCE(SUM(durationSeconds), 0) AS totalDuration,
+            COALESCE(SUM(distanceGps), 0.0) AS totalDistanceGps,
+            COALESCE(SUM(distanceSteps), 0.0) AS totalDistanceSteps,
+            COALESCE(SUM(totalCalories), 0.0) AS totalCalories,
+            COALESCE(SUM(steps), 0) AS totalSteps,
+            COALESCE(SUM(totalAscent), 0.0) AS totalAscent,
+            COALESCE(SUM(totalDescent), 0.0) AS totalDescent,
+            COALESCE(AVG(avgBpm), 0.0) AS avgBpm,
+            COALESCE(AVG(avgCadence), 0.0) AS avgCadence,
+            COALESCE(MAX(maxSpeed), 0.0) AS maxSpeed,
+            COALESCE(MAX(maxAltitude), 0.0) AS maxAltitude,
+            COALESCE(MAX(totalAscent), 0.0) AS maxElevationGain,
+            COALESCE(MAX(COALESCE(distanceGps, 0.0) + COALESCE(distanceSteps, 0.0)), 0.0) AS maxDistance,
+            COALESCE(MAX(durationSeconds), 0) AS maxDuration,
+            COALESCE(MAX(totalCalories), 0.0) AS maxCalories,
+            COALESCE(MAX(avgCadence), 0.0) AS maxAvgCadence,
+            COALESCE(MAX(
+                CASE WHEN durationSeconds >= 1800 THEN
+                    ((COALESCE(distanceGps, 0.0) + COALESCE(distanceSteps, 0.0)) / 1000.0) / (durationSeconds / 3600.0)
+                ELSE NULL END
+            ), 0.0) AS maxAvgSpeed
+        FROM workouts
+        WHERE startTime >= :since
+    """)
+    suspend fun getPeriodStatsAggregate(since: Long): PeriodStatsAggregate
+
+    @Query("""
+        SELECT
+            COUNT(*) AS count,
+            COALESCE(SUM(durationSeconds), 0) AS totalDuration,
+            COALESCE(SUM(distanceGps), 0.0) AS totalDistanceGps,
+            COALESCE(SUM(distanceSteps), 0.0) AS totalDistanceSteps,
+            COALESCE(SUM(totalCalories), 0.0) AS totalCalories,
+            COALESCE(SUM(steps), 0) AS totalSteps,
+            COALESCE(SUM(totalAscent), 0.0) AS totalAscent,
+            COALESCE(SUM(totalDescent), 0.0) AS totalDescent,
+            COALESCE(AVG(avgBpm), 0.0) AS avgBpm,
+            COALESCE(AVG(avgCadence), 0.0) AS avgCadence,
+            COALESCE(MAX(maxSpeed), 0.0) AS maxSpeed,
+            COALESCE(MAX(maxAltitude), 0.0) AS maxAltitude,
+            COALESCE(MAX(totalAscent), 0.0) AS maxElevationGain,
+            COALESCE(MAX(COALESCE(distanceGps, 0.0) + COALESCE(distanceSteps, 0.0)), 0.0) AS maxDistance,
+            COALESCE(MAX(durationSeconds), 0) AS maxDuration,
+            COALESCE(MAX(totalCalories), 0.0) AS maxCalories,
+            COALESCE(MAX(avgCadence), 0.0) AS maxAvgCadence,
+            COALESCE(MAX(
+                CASE WHEN durationSeconds >= 1800 THEN
+                    ((COALESCE(distanceGps, 0.0) + COALESCE(distanceSteps, 0.0)) / 1000.0) / (durationSeconds / 3600.0)
+                ELSE NULL END
+            ), 0.0) AS maxAvgSpeed
+        FROM workouts
+        WHERE startTime >= :since
+    """)
+    fun getPeriodStatsAggregateFlow(since: Long): Flow<PeriodStatsAggregate>
 }
+
+@Keep
+data class PeriodStatsAggregate(
+    val count: Int,
+    val totalDuration: Long,
+    val totalDistanceGps: Double,
+    val totalDistanceSteps: Double,
+    val totalCalories: Double,
+    val totalSteps: Long,
+    val totalAscent: Double,
+    val totalDescent: Double,
+    val avgBpm: Double,
+    val avgCadence: Double,
+    val maxSpeed: Double,
+    val maxAltitude: Double,
+    val maxElevationGain: Double,
+    val maxDistance: Double,
+    val maxDuration: Long,
+    val maxCalories: Double,
+    val maxAvgCadence: Double,
+    val maxAvgSpeed: Double
+)

@@ -30,13 +30,16 @@ class GpxImporter @Inject constructor() {
         inputStream: InputStream,
         definition: WorkoutDefinition,
         healthData: HealthData,
-        texts: MobileTexts
+        texts: MobileTexts,
+        maxBytes: Long = ImportSecurityGuards.MAX_IMPORT_BYTES,
+        maxPoints: Int = ImportSecurityGuards.MAX_IMPORT_POINTS
     ): ImportResult {
-        val rawPoints = parseGpx(inputStream)
+        val rawPoints = parseGpx(inputStream, maxBytes, maxPoints)
         if (rawPoints.isEmpty()) throw Exception(texts.GPX_NO_POINTS)
 
         val startTime = rawPoints.first().timestamp
         val endTime = rawPoints.last().timestamp
+        require(endTime >= startTime) { "Invalid GPX timestamps: endTime before startTime" }
         val durationSeconds = (endTime - startTime) / 1000
 
         val workoutPoints = mutableListOf<WorkoutPointEntity>()
@@ -47,25 +50,41 @@ class GpxImporter @Inject constructor() {
         var hasHr = false
         var hasEle = false
         var hasCadence = false
+        val baseMet = resolveBaseMet(definition.baseType)
+        val safeWeightKg = if (healthData.weight > 0.0) healthData.weight else 75.0
+        var runningCalories = 0.0
 
         for (i in rawPoints.indices) {
             val p = rawPoints[i]
             var speedGpsVal = 0.0
+            var dtSeconds = 0.0
             if (i > 0) {
                 val prev = rawPoints[i - 1]
                 val dist = calculateDistance(prev.lat, prev.lon, p.lat, p.lon)
                 totalDistance += dist
-                
+
                 val eleDiff = (p.ele ?: 0.0) - (prev.ele ?: 0.0)
                 if (eleDiff > 0) totalAscent += eleDiff else totalDescent += Math.abs(eleDiff)
 
                 val timeDiff = (p.timestamp - prev.timestamp) / 1000.0
-                if (timeDiff > 0) speedGpsVal = (dist / timeDiff) * 3.6
+                if (timeDiff > 0) {
+                    dtSeconds = timeDiff
+                    speedGpsVal = (dist / timeDiff) * 3.6
+                }
             }
-            
+
             if (p.hr != null) hasHr = true
             if (p.ele != null) hasEle = true
             if (p.cadence != null) hasCadence = true
+
+            val calMinNow = if (p.hr != null && p.hr > 0) {
+                calculateHrrCaloriesPerMinute(p.hr.toFloat(), healthData, safeWeightKg, baseMet)
+            } else {
+                calculateMetCaloriesPerMinute(baseMet, safeWeightKg)
+            }
+            if (dtSeconds > 0.0) {
+                runningCalories += calMinNow * (dtSeconds / 60.0)
+            }
 
             val seconds = (p.timestamp - startTime) / 1000
             val h = seconds / 3600
@@ -89,15 +108,19 @@ class GpxImporter @Inject constructor() {
                 horizontalAccuracy = null,
                 totalAscent = totalAscent,
                 totalDescent = totalDescent,
-                calorieMin = null,
-                calorieSum = null,
+                calorieMin = calMinNow,
+                calorieSum = runningCalories,
                 pressure = null
             ))
         }
 
         val avgBpm = workoutPoints.mapNotNull { it.bpm }.average().takeIf { !it.isNaN() }
         val maxBpm = workoutPoints.mapNotNull { it.bpm }.maxOrNull()
-        val calories = estimateCalories(definition, durationSeconds, avgBpm)
+        val calories = if (runningCalories > 0.0) {
+            runningCalories
+        } else {
+            estimateCalories(definition, durationSeconds, avgBpm, healthData)
+        }
 
         val workout = WorkoutEntity(
             activityName = definition.name,
@@ -123,13 +146,27 @@ class GpxImporter @Inject constructor() {
         return ImportResult(workout, workoutPoints, laps, warnings)
     }
 
-    private fun parseGpx(inputStream: InputStream): List<RawPoint> {
+    private fun parseGpx(
+        inputStream: InputStream,
+        maxBytes: Long,
+        maxPoints: Int
+    ): List<RawPoint> {
         val points = mutableListOf<RawPoint>()
-        val factory = XmlPullParserFactory.newInstance()
+        val factory = XmlPullParserFactory.newInstance().apply {
+            isNamespaceAware = false
+        }
         val parser = factory.newPullParser()
-        parser.setInput(inputStream, "UTF-8")
+        runCatching { parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false) }
+        parser.setInput(BoundedInputStream(inputStream, maxBytes), "UTF-8")
 
         var eventType = parser.eventType
+        while (eventType != XmlPullParser.START_TAG && eventType != XmlPullParser.END_DOCUMENT) {
+            if (eventType == XmlPullParser.DOCDECL) {
+                throw IllegalArgumentException("DOCTYPE declarations are not allowed in GPX files")
+            }
+            eventType = parser.nextToken()
+        }
+
         var currentLat: Double? = null
         var currentLon: Double? = null
         var currentEle: Double? = null
@@ -156,19 +193,32 @@ class GpxImporter @Inject constructor() {
                 }
                 XmlPullParser.END_TAG -> {
                     when (tagName) {
-                        "ele" -> currentEle = text?.toDoubleOrNull()
-                        "time" -> currentTime = text?.let { 
-                            try { Instant.parse(it).toEpochMilli() } 
-                            catch (e: Exception) { 
-                                try { SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).parse(it)?.time }
-                                catch (e2: Exception) { null }
+                        "ele" -> currentEle = text?.toDoubleOrNull()?.takeIf { it.isFinite() }
+                        "time" -> currentTime = text?.let {
+                            try {
+                                Instant.parse(it).toEpochMilli()
+                            } catch (e: Exception) {
+                                try {
+                                    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).parse(it)?.time
+                                } catch (e2: Exception) {
+                                    null
+                                }
                             }
                         }
                         "hr", "gpxtpx:hr" -> currentHr = text?.toIntOrNull()
                         "cad", "gpxtpx:cad" -> currentCadence = text?.toIntOrNull()
                         "trkpt" -> {
-                            if (currentLat != null && currentLon != null && currentTime != null) {
-                                points.add(RawPoint(currentLat, currentLon, currentTime, currentEle, currentHr, currentCadence))
+                            val lat = currentLat
+                            val lon = currentLon
+                            val ts = currentTime
+                            if (lat != null && lon != null && ts != null && ts > 0L) {
+                                require(ImportSecurityGuards.isValidCoordinatePair(lat, lon)) {
+                                    "Invalid GPS coordinates in GPX trackpoint ($lat, $lon)"
+                                }
+                                if (points.size >= maxPoints) {
+                                    throw IllegalArgumentException("GPX file exceeds maximum allowed points ($maxPoints)")
+                                }
+                                points.add(RawPoint(lat, lon, ts, currentEle, currentHr, currentCadence))
                             }
                         }
                     }
@@ -207,9 +257,8 @@ class GpxImporter @Inject constructor() {
         return warnings
     }
 
-    private fun estimateCalories(definition: WorkoutDefinition, durationSeconds: Long, avgBpm: Double?): Double {
-        val durationMinutes = durationSeconds / 60.0
-        val baseMet = when (definition.baseType) {
+    private fun resolveBaseMet(baseType: String): Double {
+        return when (baseType) {
             BaseType.RUNNING, BaseType.TREADMILL_RUNNING -> 10.0
             BaseType.CYCLING, BaseType.MOUNTAIN_BIKING, BaseType.ROAD_BIKING -> 8.0
             BaseType.WALKING, BaseType.SPEED_WALKING -> 4.0
@@ -221,13 +270,48 @@ class GpxImporter @Inject constructor() {
             BaseType.FOOTBALL, BaseType.BASKETBALL -> 8.0
             else -> 6.0
         }
-        
-        return if (avgBpm != null && avgBpm > 0) {
-            val hrFactor = (avgBpm / 140.0).coerceIn(0.5, 2.0)
-            durationMinutes * baseMet * hrFactor
-        } else {
-            durationMinutes * baseMet
+    }
+
+    private fun calculateMetCaloriesPerMinute(met: Double, weightKg: Double): Double {
+        return (met * 3.5 * weightKg) / 200.0
+    }
+
+    private fun calculateHrrCaloriesPerMinute(
+        hr: Float,
+        healthData: HealthData,
+        safeWeightKg: Double,
+        fallbackMet: Double
+    ): Double {
+        val reserve = healthData.maxHR - healthData.restingHR
+        if (hr <= 0f || reserve <= 0) {
+            return calculateMetCaloriesPerMinute(fallbackMet, safeWeightKg)
         }
+        if (hr < healthData.restingHR) {
+            // Below resting HR: basal/light effort ~1.2 MET
+            return calculateMetCaloriesPerMinute(1.2, safeWeightKg)
+        }
+        val intensity = ((hr - healthData.restingHR) / reserve.toDouble()).coerceIn(0.0, 1.5)
+        val estimatedVo2 = (intensity * 40.0) + 3.5
+        return (estimatedVo2 * safeWeightKg / 1000.0) * 5.0
+    }
+
+    private fun estimateCalories(
+        definition: WorkoutDefinition,
+        durationSeconds: Long,
+        avgBpm: Double?,
+        healthData: HealthData
+    ): Double {
+        val durationMinutes = durationSeconds / 60.0
+        if (durationMinutes <= 0.0) return 0.0
+        val baseMet = resolveBaseMet(definition.baseType)
+        val safeWeightKg = if (healthData.weight > 0.0) healthData.weight else 75.0
+
+        val calPerMin = if (avgBpm != null && avgBpm > 0.0) {
+            calculateHrrCaloriesPerMinute(avgBpm.toFloat(), healthData, safeWeightKg, baseMet)
+        } else {
+            calculateMetCaloriesPerMinute(baseMet, safeWeightKg)
+        }
+        return calPerMin * durationMinutes
     }
 
     private fun generateLaps(points: List<WorkoutPointEntity>, lapDistanceMeters: Double): List<WorkoutLap> {
@@ -246,12 +330,11 @@ class GpxImporter @Inject constructor() {
                 val firstP = lapPoints.first()
                 val lastP = lapPoints.last()
                 
-                val sdf = SimpleDateFormat("HH:mm:ss", Locale.US)
-                val lapDurationSec = try {
-                    val start = sdf.parse(firstP.time)?.time ?: 0L
-                    val end = sdf.parse(lastP.time)?.time ?: 0L
-                    (end - start) / 1000
-                } catch (e: Exception) {
+                val startMillis = LapManager.parseElapsedMillis(firstP.time)
+                val endMillis = LapManager.parseElapsedMillis(lastP.time)
+                val lapDurationSec = if (endMillis >= startMillis) {
+                    (endMillis - startMillis) / 1000L
+                } else {
                     lapPoints.size.toLong()
                 }
                 

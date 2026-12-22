@@ -1,6 +1,7 @@
 package com.example.sportapp.presentation.activities
 
 import android.app.DatePickerDialog
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,6 +39,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.R
+import com.example.sportapp.config.LocalFeatureFlags
 import com.example.sportapp.data.model.getLocalizedActivityName
 import com.example.sportapp.presentation.definitions.getIconForName
 import com.example.sportapp.presentation.getAppLogoRes
@@ -55,6 +57,7 @@ fun ActivityListScreen(
     onNavigateToSettings: () -> Unit
 ) {
     val texts = LocalMobileTexts.current
+    val featureFlags = LocalFeatureFlags.current
     val activities by viewModel.activities.collectAsStateWithLifecycle()
     val activityTypes by viewModel.activityTypes.collectAsStateWithLifecycle()
     val definitions by viewModel.definitions.collectAsStateWithLifecycle()
@@ -100,8 +103,10 @@ fun ActivityListScreen(
         uris.forEach { uri ->
             val fileName = getFileName(context, uri).lowercase()
             if (fileName.endsWith(".sae")) {
-                viewModel.importSae(uri)
-            } else {
+                if (featureFlags.isExportSaeEnabled) {
+                    viewModel.importSae(uri)
+                }
+            } else if (featureFlags.isExportGpxEnabled) {
                 showImportTypeDialog = uri
             }
         }
@@ -128,39 +133,45 @@ fun ActivityListScreen(
             title = { Text(texts.ACTIVITY_EXPORT_FORMAT_SELECT) },
             text = {
                 Column {
-                    Text(texts.ACTIVITY_EXPORT_SAE_DESC)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    
-                    Button(
-                        onClick = {
-                            viewModel.exportSelected(useSae = true)
-                            showExportFormatDialog = false
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("SAE (.sae)")
+                    if (featureFlags.isExportSaeEnabled) {
+                        Text(texts.ACTIVITY_EXPORT_SAE_DESC)
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Button(
+                            onClick = {
+                                viewModel.exportSelected(useSae = true)
+                                showExportFormatDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("SAE (.sae)")
+                        }
                     }
-                    
-                    Spacer(modifier = Modifier.height(8.dp))
-                    
-                    Button(
-                        onClick = {
-                            viewModel.exportSelected(useSae = false)
-                            showExportFormatDialog = false
-                        },
-                        enabled = allSupportGpx,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("GPX (.gpx)")
+
+                    if (featureFlags.isExportSaeEnabled && featureFlags.isExportGpxEnabled) {
+                        Spacer(modifier = Modifier.height(8.dp))
                     }
-                    
-                    if (!allSupportGpx) {
-                        Text(
-                            texts.ACTIVITY_EXPORT_INCOMPATIBLE_GPX,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
+
+                    if (featureFlags.isExportGpxEnabled) {
+                        Button(
+                            onClick = {
+                                viewModel.exportSelected(useSae = false)
+                                showExportFormatDialog = false
+                            },
+                            enabled = allSupportGpx,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("GPX (.gpx)")
+                        }
+
+                        if (!allSupportGpx) {
+                            Text(
+                                texts.ACTIVITY_EXPORT_INCOMPATIBLE_GPX,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
                     }
                 }
             },
@@ -267,6 +278,7 @@ fun ActivityListScreen(
                 Intent(Intent.ACTION_SEND).apply {
                     type = "application/zip"
                     putExtra(Intent.EXTRA_STREAM, state.uri)
+                    clipData = ClipData.newRawUri(null, state.uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             } else {
@@ -274,6 +286,7 @@ fun ActivityListScreen(
                 Intent(Intent.ACTION_SEND).apply {
                     type = mimeType
                     putExtra(Intent.EXTRA_STREAM, state.uri)
+                    clipData = ClipData.newRawUri(null, state.uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             }
@@ -366,13 +379,16 @@ fun ActivityListScreen(
                     }
                 },
                 actions = {
-                    if (selectedActivities.isEmpty()) {
-                        IconButton(onClick = { importLauncher.launch("*/*") }) {
-                            Icon(Icons.Default.UploadFile, contentDescription = texts.ACTIVITY_IMPORT_GPX)
-                        }
-                    } else {
-                        IconButton(onClick = { showExportFormatDialog = true }) {
-                            Icon(Icons.Default.Share, contentDescription = texts.ACTIVITY_EXPORT)
+                    val canExchangeFiles = featureFlags.isExportGpxEnabled || featureFlags.isExportSaeEnabled
+                    if (canExchangeFiles) {
+                        if (selectedActivities.isEmpty()) {
+                            IconButton(onClick = { importLauncher.launch("*/*") }) {
+                                Icon(Icons.Default.UploadFile, contentDescription = texts.ACTIVITY_IMPORT_GPX)
+                            }
+                        } else {
+                            IconButton(onClick = { showExportFormatDialog = true }) {
+                                Icon(Icons.Default.Share, contentDescription = texts.ACTIVITY_EXPORT)
+                            }
                         }
                     }
                     IconButton(onClick = onNavigateToSettings) {
@@ -587,14 +603,16 @@ fun ActivityListScreen(
                         ) {
                             Text(texts.ACTIVITY_DETAIL, fontSize = 12.sp)
                         }
-                        Button(
-                            onClick = { onNavigateToTrim(selectedId) },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                        ) {
-                            Text(texts.ACTIVITY_EDIT, fontSize = 12.sp)
+                        if (featureFlags.isActivityTrimEnabled) {
+                            Button(
+                                onClick = { onNavigateToTrim(selectedId) },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            ) {
+                                Text(texts.ACTIVITY_EDIT, fontSize = 12.sp)
+                            }
                         }
-                    } else if (selectedActivities.size == 2) {
+                    } else if (selectedActivities.size == 2 && featureFlags.isActivityCompareEnabled) {
                         Button(
                             onClick = {
                                 onNavigateToCompare(selectedActivities[0].id, selectedActivities[1].id)

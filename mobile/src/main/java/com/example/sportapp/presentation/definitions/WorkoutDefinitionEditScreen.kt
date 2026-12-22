@@ -249,6 +249,7 @@ fun SensorEditRow(
     onMoveDown: (() -> Unit)?
 ) {
     val isMap = config.sensorId == "map"
+    val texts = LocalMobileTexts.current
     
     Row(
         modifier = Modifier
@@ -256,11 +257,19 @@ fun SensorEditRow(
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = label, 
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            if (isMap) {
+                Text(
+                    text = texts.DEF_MAP_PHONE_ONLY_NOTE,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         
         // Visibility column
         Box(modifier = Modifier.width(80.dp), contentAlignment = Alignment.Center) {

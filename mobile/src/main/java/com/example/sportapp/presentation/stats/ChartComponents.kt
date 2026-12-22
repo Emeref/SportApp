@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import com.example.sportapp.LocalMobileTexts
+import com.example.sportapp.data.LapManager
 import com.example.sportapp.data.db.WorkoutEntity
 import com.example.sportapp.data.model.HeartRateZone
 import com.example.sportapp.data.model.HeartRateZoneResult
@@ -232,7 +233,39 @@ fun CommonChartSection(
     }
 
     val currentOnMarkerShown by rememberUpdatedState(onMarkerShown)
-    val marker = rememberMarkerCustom(overallRawData, detailTimes, unit, lineColors, isTimestampX, currentOnMarkerShown)
+    val marker = rememberMarkerCustom(overallRawData, detailTimes, unit, lineColors, isTimestampX)
+    val hasMarkerCallback = onMarkerShown != null
+    val markerVisibilityChangeListener = remember(hasMarkerCallback) {
+        if (!hasMarkerCallback) {
+            null
+        } else {
+            object : MarkerVisibilityChangeListener {
+                private var lastReportedIndex: Int? = null
+
+                override fun onMarkerShown(marker: Marker, markerEntryModels: List<Marker.EntryModel>) {
+                    reportIndex(markerEntryModels.firstOrNull()?.entry?.x?.toInt())
+                }
+
+                override fun onMarkerMoved(marker: Marker, markerEntryModels: List<Marker.EntryModel>) {
+                    reportIndex(markerEntryModels.firstOrNull()?.entry?.x?.toInt())
+                }
+
+                override fun onMarkerHidden(marker: Marker) {
+                    if (lastReportedIndex != null) {
+                        lastReportedIndex = null
+                        currentOnMarkerShown?.invoke(null)
+                    }
+                }
+
+                private fun reportIndex(index: Int?) {
+                    if (index != lastReportedIndex) {
+                        lastReportedIndex = index
+                        currentOnMarkerShown?.invoke(index)
+                    }
+                }
+            }
+        }
+    }
 
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 0.dp)) {
         if (title.isNotEmpty()) {
@@ -264,6 +297,7 @@ fun CommonChartSection(
                 ),
                 chartModelProducer = producer,
                 marker = marker,
+                markerVisibilityChangeListener = markerVisibilityChangeListener,
                 startAxis = rememberStartAxis(
                     label = axisLabelComponent(color = MaterialTheme.colorScheme.onSurface),
                     valueFormatter = { value, _ -> 
@@ -311,18 +345,15 @@ fun CommonChartSection(
 }
 
 private fun formatToRelativeTime(index: Int, allTimes: List<String>): String {
-    if (allTimes.isEmpty()) return "0:00"
-    val sdf = SimpleDateFormat("HH:mm:ss", Locale.US)
-    try {
-        val startTime = sdf.parse(allTimes[0])?.time ?: 0L
-        val currentTime = sdf.parse(allTimes[index])?.time ?: 0L
-        val diffSeconds = (currentTime - startTime) / 1000
-        val hours = diffSeconds / 3600
-        val minutes = (diffSeconds % 3600) / 60
-        val seconds = diffSeconds % 60
-        return if (hours > 0) String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
-        else String.format(Locale.US, "%d:%02d", minutes, seconds)
-    } catch (_: Exception) { return "0:00" }
+    if (allTimes.isEmpty() || index !in allTimes.indices) return "0:00"
+    val startMs = LapManager.parseElapsedMillis(allTimes[0])
+    val currentMs = LapManager.parseElapsedMillis(allTimes[index])
+    val diffSeconds = ((currentMs - startMs) / 1000L).coerceAtLeast(0L)
+    val hours = diffSeconds / 3600L
+    val minutes = (diffSeconds % 3600L) / 60L
+    val seconds = diffSeconds % 60L
+    return if (hours > 0L) String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    else String.format(Locale.US, "%d:%02d", minutes, seconds)
 }
 
 @Composable
@@ -331,8 +362,7 @@ fun rememberMarkerCustom(
     detailTimes: List<String>?,
     unit: String,
     compareColors: List<Color>? = null,
-    isTimestampX: Boolean = false,
-    onMarkerShown: ((Int?) -> Unit)? = null
+    isTimestampX: Boolean = false
 ): Marker {
     val texts = LocalMobileTexts.current
     val labelBackgroundColor = MaterialTheme.colorScheme.surface
@@ -369,19 +399,8 @@ fun rememberMarkerCustom(
     val indicator = shapeComponent(shape = Shapes.pillShape, color = primaryColor)
     val guideline = lineComponent(color = primaryColor.copy(alpha = 0.5f), thickness = 2.dp)
     
-    return remember(label, indicator, guideline, overallRawData, detailTimes, unit, compareColors, isTimestampX, onMarkerShown) {
-        object : MarkerComponent(label, indicator, guideline) {
-            override fun draw(
-                context: DrawContext,
-                bounds: RectF,
-                markedEntries: List<Marker.EntryModel>,
-                chartValuesProvider: com.patrykandpatrick.vico.core.chart.values.ChartValuesProvider
-            ) {
-                super.draw(context, bounds, markedEntries, chartValuesProvider)
-                val index = markedEntries.firstOrNull()?.entry?.x?.toInt()
-                onMarkerShown?.invoke(index)
-            }
-        }.apply {
+    return remember(label, indicator, guideline, overallRawData, detailTimes, unit, compareColors, isTimestampX) {
+        MarkerComponent(label, indicator, guideline).apply {
             labelFormatter = MarkerLabelFormatter { markedEntries, _ ->
                 if (compareColors != null && markedEntries.size >= 2) {
                     val sb = SpannableStringBuilder()

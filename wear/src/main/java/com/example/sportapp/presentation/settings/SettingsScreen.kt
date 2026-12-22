@@ -21,6 +21,7 @@ import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.ListHeader
 import androidx.wear.compose.material.Text
 import com.example.sportapp.LocalWearTexts
+import com.example.sportapp.presentation.components.wearRotaryScroll
 
 @Composable
 fun SettingsScreen(
@@ -32,7 +33,7 @@ fun SettingsScreen(
     val texts = LocalWearTexts.current
     val listState = rememberScalingLazyListState()
     ScalingLazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().wearRotaryScroll(listState),
         state = listState,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

@@ -13,6 +13,7 @@ import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.*
 import com.example.sportapp.LocalWearTexts
 import com.example.sportapp.WearTexts
+import com.example.sportapp.presentation.components.wearRotaryScroll
 import com.example.sportapp.presentation.settings.ReportingPeriod
 import com.example.sportapp.presentation.workout.SummaryManager
 import java.util.Locale
@@ -27,7 +28,7 @@ fun StatisticsScreen(
     val listState = rememberScalingLazyListState()
 
     ScalingLazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().wearRotaryScroll(listState),
         state = listState,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -45,7 +46,7 @@ fun StatisticsScreen(
             val enabledWidgets = userSettings.watchStatsWidgets.filter { it.isEnabled }
             
             items(enabledWidgets) { widget ->
-                StatCardForWidget(widget.id, widget.label, stats)
+                StatCardForWidget(widget.id, getLocalizedWidgetLabel(widget.id, widget.label, texts), stats)
             }
             
             if (enabledWidgets.isEmpty()) {
@@ -120,5 +121,26 @@ fun StatCard(label: String, value: String) {
                 style = MaterialTheme.typography.title3
             )
         }
+    }
+}
+
+private fun getLocalizedWidgetLabel(id: String, fallback: String, texts: WearTexts): String {
+    return when (id) {
+        "count" -> texts.STATS_WIDGET_COUNT
+        "calories" -> texts.STATS_WIDGET_CALORIES
+        "distanceGps" -> texts.STATS_WIDGET_DISTANCE_GPS
+        "distanceSteps" -> texts.STATS_WIDGET_DISTANCE_STEPS
+        "ascent" -> texts.STATS_WIDGET_ASCENT
+        "descent" -> texts.STATS_WIDGET_DESCENT
+        "steps" -> texts.STATS_WIDGET_STEPS_ALL
+        "max_speed" -> texts.STATS_WIDGET_MAX_SPEED
+        "max_altitude" -> texts.STATS_WIDGET_MAX_ALTITUDE
+        "max_elevation_gain" -> texts.STATS_WIDGET_MAX_ELEVATION_GAIN
+        "max_distance" -> texts.STATS_WIDGET_MAX_DISTANCE
+        "max_duration" -> texts.STATS_WIDGET_MAX_DURATION
+        "max_calories" -> texts.STATS_WIDGET_MAX_CALORIES
+        "max_avg_cadence" -> texts.STATS_WIDGET_MAX_AVG_CADENCE
+        "max_avg_speed" -> texts.STATS_WIDGET_MAX_AVG_SPEED
+        else -> fallback
     }
 }

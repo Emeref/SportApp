@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.example.sportapp.config.FeatureFlagProvider
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 
@@ -14,10 +15,14 @@ class HealthConnectSyncWorker @AssistedInject constructor(
     private val healthDataSyncUseCase: HealthDataSyncUseCase,
     private val exerciseSyncUseCase: ExerciseSyncUseCase,
     private val exerciseExportUseCase: ExerciseExportUseCase,
-    private val healthConnectManager: HealthConnectManager
+    private val healthConnectManager: HealthConnectManager,
+    private val featureFlagProvider: FeatureFlagProvider
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        if (!featureFlagProvider.isHealthConnectEnabled) {
+            return Result.success()
+        }
         if (!healthConnectManager.hasPermissions(HealthConnectPermissions.ALL_PERMISSIONS)) {
             return Result.failure()
         }

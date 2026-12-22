@@ -31,4 +31,23 @@ interface WorkoutDefinitionDao {
     suspend fun updateDefinitions(definitions: List<WorkoutDefinition>) {
         definitions.forEach { updateDefinition(it) }
     }
+
+    @Query("UPDATE workouts SET activityName = :newName WHERE activityName = :oldName")
+    suspend fun renameWorkoutsActivityName(oldName: String, newName: String)
+
+    @Query("UPDATE sync_metadata SET activityName = :newName WHERE activityName = :oldName")
+    suspend fun renameSyncMetadataActivityName(oldName: String, newName: String)
+
+    @Transaction
+    suspend fun updateDefinitionAndRenameHistory(definition: WorkoutDefinition): String? {
+        val previous = getDefinitionById(definition.id)
+        updateDefinition(definition)
+        val oldName = previous?.name
+        if (!oldName.isNullOrBlank() && oldName != definition.name) {
+            renameWorkoutsActivityName(oldName, definition.name)
+            renameSyncMetadataActivityName(oldName, definition.name)
+            return oldName
+        }
+        return null
+    }
 }

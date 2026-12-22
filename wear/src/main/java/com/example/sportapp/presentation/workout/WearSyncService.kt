@@ -2,6 +2,7 @@ package com.example.sportapp.presentation.workout
 
 import android.content.Intent
 import android.util.Log
+import com.example.sportapp.config.WearFeatureFlagProvider
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutDefinitionDao
 import com.example.sportapp.data.model.WorkoutDefinition
@@ -24,9 +25,11 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import java.util.Locale
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -47,6 +50,15 @@ class WearSyncService : WearableListenerService() {
     @Inject
     lateinit var iconManager: IconManager
 
+    @Inject
+    lateinit var wearFeatureFlagProvider: WearFeatureFlagProvider
+
+    @Inject
+    lateinit var orphanedWorkoutRecoveryManager: OrphanedWorkoutRecoveryManager
+
+    @Inject
+    lateinit var liveSubscriptionRegistry: LiveSubscriptionRegistry
+
     private val gson = Gson()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -55,64 +67,108 @@ class WearSyncService : WearableListenerService() {
         when (messageEvent.path) {
             "/request_sync" -> {
                 scope.launch {
+                    orphanedWorkoutRecoveryManager.inspectAndRecover(allowInteractivePausePrompt = false)
                     dataLayerManager.syncAll()
                 }
             }
-            "/update_workout_id" -> {
-                try {
-                    val data = String(messageEvent.data).split(":")
-                    if (data.size == 2) {
-                        val oldId = data[0].toLong()
-                        val newId = data[1].toLong()
-                        scope.launch {
-                            workoutDao.updateWorkoutId(oldId, newId)
-                            Log.d("WearSyncService", "Updated workout ID (msg): $oldId -> $newId")
-                        }
+            "/workout_sync_ack" -> {
+                val parsed = parseAckMessagePayload(String(messageEvent.data, Charsets.UTF_8))
+                if (parsed != null) {
+                    scope.launch {
+                        dataLayerManager.acknowledgeWorkoutSynced(
+                            wearWorkoutId = parsed.first,
+                            startTime = parsed.second,
+                            activityName = parsed.third
+                        )
                     }
-                } catch (e: Exception) {
-                    Log.e("WearSyncService", "Failed to parse update_workout_id message", e)
                 }
+            }
+            "/update_workout_id" -> {
+                // Deprecated: local primary keys are no longer overwritten across devices to prevent ID collisions
+                Log.d("WearSyncService", "Ignoring legacy /update_workout_id message")
             }
             "/delete_workout" -> {
                 try {
-                    val payload = String(messageEvent.data)
+                    val payload = String(messageEvent.data, Charsets.UTF_8)
                     Log.d("WearSyncService", "Received delete request with payload: $payload")
-                    
-                    val parts = payload.split(":")
-                    val workoutId = parts[0].toLong()
-                    
-                    scope.launch {
-                        workoutDao.deleteWorkoutWithPoints(workoutId)
-                        Log.d("WearSyncService", "Deleted workout ID (msg): $workoutId")
+                    val parsed = parseDeletePayload(payload)
+                    if (parsed != null) {
+                        scope.launch {
+                            val deletedCount = workoutDao.deleteWorkoutsMatchingRemote(
+                                workoutId = parsed.first,
+                                startTime = parsed.second,
+                                activityName = parsed.third
+                            )
+                            Log.d("WearSyncService", "Deleted $deletedCount workout(s) matching remote request")
+                        }
                     }
                 } catch (e: Exception) {
                     Log.e("WearSyncService", "Failed to parse delete_workout message", e)
                 }
             }
+            LiveMetricsCodec.PATH_SUBSCRIBE_LIVE -> {
+                if (!wearFeatureFlagProvider.isLiveTrackingEnabled) return
+                val requestBackfill = String(messageEvent.data, Charsets.UTF_8) == "1"
+                liveSubscriptionRegistry.subscribe(
+                    nodeId = messageEvent.sourceNodeId,
+                    nowMillis = System.currentTimeMillis(),
+                    requestBackfill = requestBackfill
+                )
+            }
+            LiveMetricsCodec.PATH_UNSUBSCRIBE_LIVE -> {
+                liveSubscriptionRegistry.unsubscribe(messageEvent.sourceNodeId)
+            }
+            LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY, LiveMetricsCodec.PATH_STOP_ACTIVITY -> {
+                if (!wearFeatureFlagProvider.isLiveTrackingEnabled) return
+                val action = resolveRemoteControlAction(
+                    path = messageEvent.path,
+                    isSessionActive = WorkoutService.isSessionInMemoryOrStarting(),
+                    payload = messageEvent.data
+                ) ?: run {
+                    Log.d("WearSyncService", "Ignoring remote ${messageEvent.path}: no active workout session or invalid command")
+                    return
+                }
+                // Usługa jest już uruchomiona jako foreground, więc startService nie narusza limitów startu w tle
+                runCatching {
+                    startService(Intent(this, WorkoutService::class.java).apply { this.action = action })
+                }.onFailure { Log.e("WearSyncService", "Failed to forward remote control ${messageEvent.path}", it) }
+            }
             "/start_activity" -> {
+                if (!wearFeatureFlagProvider.isLiveTrackingEnabled) return
                 val definitionId = String(messageEvent.data).toLongOrNull() ?: return
                 Log.d("WearSyncService", "Start activity request received: $definitionId")
                 
                 scope.launch {
                     try {
-                        val settings = settingsManager.settingsFlow.first()
-                        val hData = settings.healthData
-                        val intent = Intent(this@WearSyncService, WorkoutService::class.java).apply {
-                            action = WorkoutService.ACTION_START
-                            putExtra(WorkoutService.EXTRA_DEFINITION_ID, definitionId)
-                            putExtra(WorkoutService.EXTRA_HEALTH_DATA_JSON, gson.toJson(hData))
+                        val targetDefinitionId = if (WorkoutService.isSessionInMemory()) {
+                            val activeDefId = WorkoutService.currentInMemoryDefinitionId().takeIf { it > 0L } ?: definitionId
+                            runCatching {
+                                startService(Intent(this@WearSyncService, WorkoutService::class.java).apply {
+                                    action = WorkoutService.ACTION_PUBLISH_STATE
+                                })
+                            }.onFailure { Log.w("WearSyncService", "Failed to request state publish for active session", it) }
+                            activeDefId
+                        } else {
+                            val settings = settingsManager.settingsFlow.first()
+                            val hData = settings.healthData
+                            val intent = Intent(this@WearSyncService, WorkoutService::class.java).apply {
+                                action = WorkoutService.ACTION_START
+                                putExtra(WorkoutService.EXTRA_DEFINITION_ID, definitionId)
+                                putExtra(WorkoutService.EXTRA_HEALTH_DATA_JSON, gson.toJson(hData))
+                            }
+                            startForegroundService(intent)
+                            definitionId
                         }
-                        startForegroundService(intent)
                         
                         val activityIntent = Intent(this@WearSyncService, MainActivity::class.java).apply {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            putExtra("EXTRA_DEFINITION_ID", definitionId)
+                            putExtra("EXTRA_DEFINITION_ID", targetDefinitionId)
                         }
-                        startActivity(activityIntent)
+                        runCatching { startActivity(activityIntent) }
+                            .onFailure { Log.w("WearSyncService", "Could not bring MainActivity to foreground", it) }
                         
-                        val nodeClient = Wearable.getNodeClient(this@WearSyncService)
                         val messageClient = Wearable.getMessageClient(this@WearSyncService)
-                        val nodes = nodeClient.connectedNodes.await()
+                        val nodes = PhoneNodeResolver.resolveReachablePhoneNodes(this@WearSyncService)
                         nodes.forEach { node ->
                             messageClient.sendMessage(node.id, "/activity_started", null).await()
                         }
@@ -148,7 +204,7 @@ class WearSyncService : WearableListenerService() {
                                     definitions
                                 }
                                 
-                                workoutDefinitionDao.syncDefinitions(finalDefinitions)
+                                workoutDefinitionDao.syncDefinitionsAndMigrateRenames(finalDefinitions)
                                 Log.d("WearSyncService", "Successfully synced ${finalDefinitions.size} definitions from mobile")
                             } catch (e: Exception) {
                                 Log.e("WearSyncService", "Failed to process definitions JSON", e)
@@ -216,24 +272,102 @@ class WearSyncService : WearableListenerService() {
                             }
                         }
                     }
-                    path.startsWith("/deleted_workouts/") -> {
-                        val dataMapItem = DataMapItem.fromDataItem(event.dataItem)
-                        val workoutId = dataMapItem.dataMap.getLong("workoutId")
+                    path.startsWith("/workout_sync_ack/") -> {
+                        val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+                        val wearWorkoutId = dataMap.getLong(
+                            "wearWorkoutId",
+                            path.substringAfter("/workout_sync_ack/").toLongOrNull() ?: -1L
+                        )
+                        val startTime = dataMap.getLong("startTime", 0L)
+                        val activityName = dataMap.getString("activityName")
+                        val ackUri = event.dataItem.uri
                         scope.launch {
-                            workoutDao.deleteWorkoutWithPoints(workoutId)
-                            Log.d("WearSyncService", "Deleted workout ID (data): $workoutId")
+                            dataLayerManager.acknowledgeWorkoutSynced(
+                                wearWorkoutId = wearWorkoutId,
+                                startTime = startTime,
+                                activityName = activityName,
+                                ackDataItemUri = ackUri
+                            )
+                        }
+                    }
+                    path.startsWith("/deleted_workouts/") -> {
+                        val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+                        val workoutId = dataMap.getLong("workoutId", -1L)
+                        val startTime = dataMap.getLong("startTime", 0L)
+                        val activityName = dataMap.getString("activityName")
+                        val itemUri = event.dataItem.uri
+                        scope.launch {
+                            val deletedCount = workoutDao.deleteWorkoutsMatchingRemote(
+                                workoutId = workoutId,
+                                startTime = startTime,
+                                activityName = activityName
+                            )
+                            runCatching {
+                                Wearable.getDataClient(this@WearSyncService).deleteDataItems(itemUri).await()
+                            }
+                            Log.d("WearSyncService", "Deleted $deletedCount workout(s) from DataLayer tombstone & cleaned DataItem")
                         }
                     }
                     path.startsWith("/id_updates/") -> {
-                        val dataMapItem = DataMapItem.fromDataItem(event.dataItem)
-                        val oldId = dataMapItem.dataMap.getLong("oldId")
-                        val newId = dataMapItem.dataMap.getLong("newId")
+                        val itemUri = event.dataItem.uri
                         scope.launch {
-                            workoutDao.updateWorkoutId(oldId, newId)
-                            Log.d("WearSyncService", "Updated workout ID (data): $oldId -> $newId")
+                            // Clean up legacy /id_updates/* DataItems without mutating local primary keys
+                            runCatching {
+                                Wearable.getDataClient(this@WearSyncService).deleteDataItems(itemUri).await()
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        internal fun resolveRemoteControlAction(
+            path: String,
+            isSessionActive: Boolean,
+            payload: ByteArray? = null
+        ): String? {
+            if (!isSessionActive) return null
+            return when (path) {
+                LiveMetricsCodec.PATH_PAUSE_RESUME_ACTIVITY -> {
+                    when (payload?.toString(Charsets.UTF_8)?.trim()?.uppercase(Locale.US)) {
+                        LiveMetricsCodec.CMD_PAUSE -> WorkoutService.ACTION_PAUSE
+                        LiveMetricsCodec.CMD_RESUME -> WorkoutService.ACTION_RESUME
+                        null, "" -> WorkoutService.ACTION_PAUSE_RESUME
+                        else -> null
+                    }
+                }
+                LiveMetricsCodec.PATH_STOP_ACTIVITY -> WorkoutService.ACTION_STOP
+                else -> null
+            }
+        }
+
+        internal fun parseAckMessagePayload(payload: String): Triple<Long, Long, String?>? {
+            val parts = payload.split("|", limit = 3)
+            val wearId = parts.getOrNull(0)?.toLongOrNull() ?: return null
+            val startTime = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+            val activityName = parts.getOrNull(2)?.takeIf { it.isNotBlank() }
+            return Triple(wearId, startTime, activityName)
+        }
+
+        internal fun parseDeletePayload(payload: String): Triple<Long, Long, String?>? {
+            return if (payload.contains("|")) {
+                val parts = payload.split("|", limit = 3)
+                val workoutId = parts.getOrNull(0)?.toLongOrNull() ?: -1L
+                val startTime = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+                val activityName = parts.getOrNull(2)?.takeIf { it.isNotBlank() }
+                if (workoutId <= 0L && startTime <= 0L) null else Triple(workoutId, startTime, activityName)
+            } else {
+                val parts = payload.split(":")
+                val workoutId = parts.getOrNull(0)?.toLongOrNull() ?: return null
+                val startTime = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+                Triple(workoutId, startTime, null)
             }
         }
     }

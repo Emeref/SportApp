@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.sportapp.AppConstants
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.R
+import com.example.sportapp.config.LocalFeatureFlags
 import com.example.sportapp.data.SessionData
 import com.example.sportapp.data.model.HeartRateZoneResult
 import com.example.sportapp.data.model.ZoneStat
@@ -67,6 +68,7 @@ fun ActivityCompareScreen(
     onNavigateBack: () -> Unit
 ) {
     val texts = LocalMobileTexts.current
+    val featureFlags = LocalFeatureFlags.current
     val session1 by viewModel.session1.collectAsStateWithLifecycle()
     val session2 by viewModel.session2.collectAsStateWithLifecycle()
     val hrZones1 by viewModel.hrZones1.collectAsStateWithLifecycle()
@@ -81,8 +83,10 @@ fun ActivityCompareScreen(
     var showMapTypeDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        MapsInitializer.initialize(context)
+    if (featureFlags.isMapsEnabled) {
+        LaunchedEffect(Unit) {
+            MapsInitializer.initialize(context)
+        }
     }
 
     val isDarkTheme = when (mobileSettings.themeMode) {
@@ -99,7 +103,7 @@ fun ActivityCompareScreen(
         )
     }
 
-    if (isMapFullScreen && session1 != null && session2 != null) {
+    if (featureFlags.isMapsEnabled && isMapFullScreen && session1 != null && session2 != null) {
         BackHandler { isMapFullScreen = false }
         FullScreenCompareMap(
             s1 = session1!!,
@@ -159,15 +163,17 @@ fun ActivityCompareScreen(
                         items(currentSettings.visibleCharts.filter { it.isEnabled }) { widget ->
                             when (widget.id) {
                                 "map" -> {
-                                    CompareMaps(
-                                        s1 = s1, 
-                                        s2 = s2, 
-                                        mobileSettings = mobileSettings,
-                                        selectedIndex = selectedIndex,
-                                        onExpandClick = { isMapFullScreen = true },
-                                        onMapTypeClick = { showMapTypeDialog = true }
-                                    )
-                                    Spacer(modifier = Modifier.height(16.dp))
+                                    if (featureFlags.isMapsEnabled) {
+                                        CompareMaps(
+                                            s1 = s1,
+                                            s2 = s2,
+                                            mobileSettings = mobileSettings,
+                                            selectedIndex = selectedIndex,
+                                            onExpandClick = { isMapFullScreen = true },
+                                            onMapTypeClick = { showMapTypeDialog = true }
+                                        )
+                                        Spacer(modifier = Modifier.height(16.dp))
+                                    }
                                 }
                                 "bpm" -> {
                                     viewModel.chartProducers["bpm"]?.let { producer ->

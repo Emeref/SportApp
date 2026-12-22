@@ -4,11 +4,15 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.sportapp.config.FeatureFlagProvider
+import com.example.sportapp.config.StaticFeatureFlagProvider
 import com.example.sportapp.data.IWorkoutRepository
 import com.example.sportapp.data.SyncStatusManager
+import com.example.sportapp.data.WearNodeResolver
 import com.example.sportapp.data.db.LiveLocationDao
 import com.example.sportapp.data.model.WorkoutDefinition
 import com.example.sportapp.data.model.WorkoutSensor
+import com.example.sportapp.presentation.livetracking.LiveSessionProtocol
 import com.example.sportapp.presentation.settings.MobileSettingsManager
 import com.example.sportapp.presentation.settings.MobileSettingsState
 import com.google.android.gms.common.api.ApiException
@@ -24,16 +28,17 @@ import javax.inject.Inject
 import java.util.Locale
 import kotlin.math.abs
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: IWorkoutRepository,
     private val syncStatusManager: SyncStatusManager,
-    private val liveLocationDao: LiveLocationDao
+    private val liveLocationDao: LiveLocationDao,
+    private val settingsManager: MobileSettingsManager,
+    private val featureFlagProvider: FeatureFlagProvider = StaticFeatureFlagProvider()
 ) : ViewModel(), MessageClient.OnMessageReceivedListener, DataClient.OnDataChangedListener {
-    private val settingsManager = MobileSettingsManager(context)
     private val messageClient by lazy { Wearable.getMessageClient(context) }
-    private val nodeClient by lazy { Wearable.getNodeClient(context) }
     private val dataClient by lazy { Wearable.getDataClient(context) }
 
     private val _settings = settingsManager.settingsFlow.stateIn(
@@ -43,22 +48,23 @@ class HomeViewModel @Inject constructor(
     )
     val settings = _settings
 
-    val stats: StateFlow<Map<String, Any>> = combine(_settings, repository.getAllWorkouts()) { currentSettings, _ ->
-        repository.getStatsForPeriod(currentSettings.period, currentSettings.customDays)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyMap()
-    )
+    val stats: StateFlow<Map<String, Any>> = _settings
+        .map { it.period to it.customDays }
+        .distinctUntilChanged()
+        .flatMapLatest { (period, customDays) ->
+            repository.getStatsForPeriodFlow(period, customDays)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyMap()
+        )
 
     val isSyncing = syncStatusManager.isSyncing
 
+    // Wszystkie zdefiniowane sporty (również halowe/siłowe bez GPS — wymóg B1)
     val locationDefinitions: StateFlow<List<WorkoutDefinition>> = repository.getAllDefinitions()
-        .map { definitions ->
-            definitions.filter { def ->
-                def.sensors.any { it.isRecording && (it.sensorId == WorkoutSensor.SPEED_GPS.id || it.sensorId == WorkoutSensor.DISTANCE_GPS.id || it.sensorId == WorkoutSensor.MAP.id) }
-            }
-        }.stateIn(
+        .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
@@ -89,49 +95,83 @@ class HomeViewModel @Inject constructor(
     private var activityTimeoutJob: Job? = null
 
     init {
-        try {
-            messageClient.addListener(this)
-            dataClient.addListener(this)
-            
-            // Check if there is existing data on startup
-            viewModelScope.launch {
-                try {
-                    val dataItems = dataClient.dataItems.await()
-                    dataItems.forEach { item ->
-                        if (item.uri.path == "/workout_data") {
-                            processWorkoutData(item)
+        if (featureFlagProvider.isLiveTrackingEnabled) {
+            try {
+                messageClient.addListener(this)
+                dataClient.addListener(this)
+
+                // Check if there is existing data on startup
+                viewModelScope.launch {
+                    try {
+                        val dataItems = dataClient.dataItems.await()
+                        try {
+                            val latestWorkoutItem = dataItems
+                                .filter { it.uri.path == LiveSessionProtocol.PATH_WORKOUT_DATA }
+                                .maxByOrNull { DataMapItem.fromDataItem(it).dataMap.getLong("timestamp", 0L) }
+                            if (latestWorkoutItem != null) {
+                                val dataMap = DataMapItem.fromDataItem(latestWorkoutItem).dataMap
+                                val ts = dataMap.getLong("timestamp", 0L)
+                                val isFinished = dataMap.getBoolean("isFinished", false) ||
+                                    dataMap.getString("status") == LiveSessionProtocol.STATUS_FINISHED
+                                if (!isFinished && isFreshLiveWorkoutTimestamp(ts)) {
+                                    processWorkoutData(latestWorkoutItem)
+                                }
+                            }
+                        } finally {
+                            dataItems.release()
+                        }
+                    } catch (e: Exception) {
+                        Log.e("HomeViewModel", "Error fetching initial data items", e)
+                    }
+                }
+
+                // Pętla timera lokalnego
+                viewModelScope.launch {
+                    while (true) {
+                        delay(1000)
+                        if (_activeWorkoutData.value != null && !_isPaused.value) {
+                            _currentDurationSeconds.value++
                         }
                     }
-                } catch (e: Exception) {
-                    Log.e("HomeViewModel", "Error fetching initial data items", e)
                 }
-            }
 
-            // Pętla timera lokalnego
-            viewModelScope.launch {
-                while (true) {
-                    delay(1000)
-                    if (_activeWorkoutData.value != null && !_isPaused.value) {
-                        _currentDurationSeconds.value++
-                    }
+                // Trening zakończony/sfinalizowany na zegarku (np. po rozładowaniu baterii, B7) trafia do Room
+                // przez synchronizację — wtedy zamykamy baner aktywnej sesji bez czekania na /workout_data.
+                viewModelScope.launch {
+                    _activeWorkoutData
+                        .map { it?.get("startTime")?.toLongOrNull() ?: 0L }
+                        .distinctUntilChanged()
+                        .flatMapLatest { startTime ->
+                            if (startTime > 0L) {
+                                repository.getAllWorkouts().map { list ->
+                                    list.any { it.startTime == startTime && it.isFinished }
+                                }
+                            } else {
+                                flowOf(false)
+                            }
+                        }
+                        .collect { finished -> if (finished) clearActiveWorkout() }
                 }
+            } catch (e: Exception) {
+                Log.e("HomeViewModel", "init: Error adding listeners", e)
             }
-        } catch (e: Exception) {
-            Log.e("HomeViewModel", "init: Error adding listeners", e)
         }
     }
 
     override fun onCleared() {
         super.onCleared()
-        try {
-            messageClient.removeListener(this)
-            dataClient.removeListener(this)
-        } catch (e: Exception) {
-            Log.e("HomeViewModel", "onCleared: Error removing listeners", e)
+        if (featureFlagProvider.isLiveTrackingEnabled) {
+            try {
+                messageClient.removeListener(this)
+                dataClient.removeListener(this)
+            } catch (e: Exception) {
+                Log.e("HomeViewModel", "onCleared: Error removing listeners", e)
+            }
         }
     }
 
     override fun onMessageReceived(event: MessageEvent) {
+        if (!featureFlagProvider.isLiveTrackingEnabled) return
         if (event.path == "/activity_started") {
             viewModelScope.launch {
                 liveLocationDao.clear() // Clear old data before starting new session
@@ -142,6 +182,7 @@ class HomeViewModel @Inject constructor(
 
     override fun onDataChanged(dataEvents: DataEventBuffer) {
         try {
+            if (!featureFlagProvider.isLiveTrackingEnabled) return
             dataEvents.forEach { event ->
                 if (event.type == DataEvent.TYPE_CHANGED && event.dataItem.uri.path == "/workout_data") {
                     processWorkoutData(event.dataItem)
@@ -159,7 +200,8 @@ class HomeViewModel @Inject constructor(
             newData[key] = dataMap.get<Any>(key).toString()
         }
         
-        val isFinished = dataMap.getBoolean("isFinished", false)
+        val isFinished = dataMap.getBoolean("isFinished", false) ||
+            dataMap.getString("status") == LiveSessionProtocol.STATUS_FINISHED
         if (isFinished) {
             _activeWorkoutData.value = null
             _activeDefinition.value = null
@@ -169,18 +211,22 @@ class HomeViewModel @Inject constructor(
             return
         }
 
+        val status = dataMap.getString("status")
+        if (status != null) {
+            _isPaused.value = (status == "PAUSED")
+        }
+
+        val stateTimestamp = dataMap.getLong("timestamp", 0L)
         if (dataMap.containsKey("duration")) {
-            val watchDuration = dataMap.getString("duration") ?: ""
-            val watchSeconds = parseDurationToSeconds(watchDuration)
+            val watchSeconds = LiveSessionProtocol.extrapolateElapsedSeconds(
+                durationSeconds = LiveSessionProtocol.parseDurationToSeconds(dataMap.getString("duration")),
+                status = status,
+                stateTimestampMillis = stateTimestamp
+            )
             // Synchronizuj jeśli różnica jest znacząca (powyżej 2s)
             if (abs(watchSeconds - _currentDurationSeconds.value) > 2) {
                 _currentDurationSeconds.value = watchSeconds
             }
-        }
-
-        val status = dataMap.getString("status")
-        if (status != null) {
-            _isPaused.value = (status == "PAUSED")
         }
 
         _activeWorkoutData.value = newData
@@ -194,28 +240,22 @@ class HomeViewModel @Inject constructor(
             }
         }
 
-        // Start or reset timeout job - if no data for 45s, assume finished
+        // Stan sesji w DataClient jest publikowany wyłącznie przy START/PAUSE/RESUME/STOP (B6),
+        // więc baner aktywnego treningu wygasa dopiero po MAX_SESSION_STATE_AGE_MS (porzucona sesja).
         activityTimeoutJob?.cancel()
+        val remainingMs = resolveActiveSessionTimeoutMs(stateTimestamp)
         activityTimeoutJob = viewModelScope.launch {
-            delay(45000)
-            _activeWorkoutData.value = null
-            _activeDefinition.value = null
-            _currentDurationSeconds.value = 0L
-            _isPaused.value = false
+            delay(remainingMs)
+            clearActiveWorkout()
         }
     }
 
-    private fun parseDurationToSeconds(duration: String): Long {
-        val parts = duration.split(":")
-        return try {
-            when (parts.size) {
-                3 -> parts[0].toLong() * 3600 + parts[1].toLong() * 60 + parts[2].toLong()
-                2 -> parts[0].toLong() * 60 + parts[1].toLong()
-                else -> 0L
-            }
-        } catch (e: Exception) {
-            0L
-        }
+    private fun clearActiveWorkout() {
+        _activeWorkoutData.value = null
+        _activeDefinition.value = null
+        _currentDurationSeconds.value = 0L
+        _isPaused.value = false
+        activityTimeoutJob?.cancel()
     }
 
     private fun formatSeconds(seconds: Long): String {
@@ -235,7 +275,7 @@ class HomeViewModel @Inject constructor(
         Log.d("HomeViewModel", "triggerSync: Starting sync request...")
         viewModelScope.launch {
             try {
-                val nodes = nodeClient.connectedNodes.await()
+                val nodes = WearNodeResolver.resolveReachableWatchNodes(context)
                 if (nodes.isNotEmpty()) {
                     nodes.forEach { node ->
                         messageClient.sendMessage(node.id, "/request_sync", byteArrayOf()).await()
@@ -255,9 +295,10 @@ class HomeViewModel @Inject constructor(
     }
 
     fun startActivityOnWatch(definition: WorkoutDefinition) {
+        if (!featureFlagProvider.isLiveTrackingEnabled) return
         viewModelScope.launch {
             try {
-                val nodes = nodeClient.connectedNodes.await()
+                val nodes = WearNodeResolver.resolveReachableWatchNodes(context)
                 if (nodes.isNotEmpty()) {
                     nodes.forEach { node ->
                         messageClient.sendMessage(node.id, "/start_activity", definition.id.toString().toByteArray()).await()
@@ -273,6 +314,23 @@ class HomeViewModel @Inject constructor(
             } catch (e: Exception) {
                 Log.e("HomeViewModel", "startActivityOnWatch: Error", e)
             }
+        }
+    }
+
+    companion object {
+        const val LIVE_DATA_MAX_AGE_MS = LiveSessionProtocol.MAX_SESSION_STATE_AGE_MS
+
+        internal fun isFreshLiveWorkoutTimestamp(
+            timestampMillis: Long,
+            nowMillis: Long = System.currentTimeMillis()
+        ): Boolean = LiveSessionProtocol.isFreshSessionState(timestampMillis, nowMillis)
+
+        internal fun resolveActiveSessionTimeoutMs(
+            stateTimestampMillis: Long,
+            nowMillis: Long = System.currentTimeMillis()
+        ): Long {
+            val age = if (stateTimestampMillis > 0L) (nowMillis - stateTimestampMillis).coerceAtLeast(0L) else 0L
+            return (LIVE_DATA_MAX_AGE_MS - age).coerceAtLeast(60_000L)
         }
     }
 }

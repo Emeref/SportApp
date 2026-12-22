@@ -9,7 +9,7 @@
     - [x] Śledzenie trasy (GPS Location tracking).
 - [ ] **Sensory i Precyzja**:
     - [x] **Wprowadzenie Foreground Service**: Przeniesienie logiki sesji z UI do usługi w tle (zapobieganie ubijaniu treningu).
-    - [ ] **Centralny PermissionManager**: Ujednolicona obsługa uprawnień przed startem aktywności.
+    - [x] **Centralny PermissionManager**: Ujednolicona obsługa uprawnień przed startem aktywności (`WorkoutPermissionManager` + ekran braku uprawnień na Wear i baner lokalizacji na Mobile).
     - [x] **Filtracja sygnałów**: Implementacja filtrów (np. Moving Average) dla danych tętna.
     - [x] **Przegląd sensorów**: Sprawdzono i dodano obsługę SpO2 oraz ciśnienia atmosferycznego (barometru).
     - [x] **Hybrydowa kalibracja wysokości**: GPS offset dla barometru w celu stabilizacji wysokości startowej.
@@ -51,7 +51,7 @@
         - [x] **Pełna synchronizacja wykresów**: Wszystkie kolumny z `workout_points` are teraz poprawnie mapowane i wyświetlane na wykresach.
         - [x] **Najlepsze tempo na km (Best Split)**: Automatyczne wykrywanie najszybszego odcinka 1km.
         - [x] **Wykres 'Średnia długość kroku w czasie'**: Nowa wizualizacja techniki biegu (z logiką fail-safe, wygładzaniem i ograniczeniem osi Y).
-        - [ ] **Optymalizacja wykresów**: Implementacja próbkowania (np. LTTB) do max 500 punktów.
+        - [x] **Optymalizacja wykresów**: Implementacja próbkowania (LTTB z zachowaniem ekstremów) do max 500 punktów oraz decymacji polilinii GPS.
         - [x] **Przerób wykres 'kroki na min'**: Optymalizacja i czytelność wykresu kadencji (wdrożono wygładzanie).
         - [x] **Weryfikacja obliczeń**: Sprawdzenie poprawności wyliczania `avgPace` oraz `avgStepLength`.
         - [x] **Opcja przycinania treningu**: Możliwanie usunięcia niechcianych fragmentów na początku lub końcu sesji.
@@ -112,8 +112,8 @@
 - [ ] **Testy komponentów UI**:
     - [x] Weryfikacja wyświetlania wykresów i filtrowania (OverallStats).
     - [ ] **Testy ekranu szczegółów**: Weryfikacja interakcji z wykresami i mapą.
-- [ ] **Testy stabilności**:
-    - [ ] **Sprawdź działanie aplikacji na 'pauzie'**: Weryfikacja poprawnego wstrzymywania i wznawiania zliczania danych (kroki, dystans, czas).
+- [x] **Testy stabilności**:
+    - [x] **Sprawdź działanie aplikacji na 'pauzie'**: Weryfikacja poprawnego wstrzymywania i wznawiania zliczania danych (kroki, dystans, czas, kadencja, kalorie) w `WorkoutSensorActivationTest`.
 
 ### Statystyki i Wykresy
 - [x] Wykresy trendów in `OverallStatsScreen` (Vico)
@@ -177,9 +177,18 @@ Co ma się dziać:
 1. **Aktywność na komórce** - PRIORYTET: BARDZO WYSOKI - Implementacja startu i śledzenia treningu bezpośrednio z telefonu.
 2. **Sprawdź działanie aplikacji na 'pauzie'** - PRIORYTET: WYSOKI - Dokładna weryfikacja zliczania danych (kroki/dystans) podczas wstrzymania treningu.
 3. **Integracja z Google Drive** - PRIORYTET: ŚREDNI - Backup danych w chmurze (historyczne treningi i ustawienia).
-4. **Optymalizacja wykresów (LTTB)** - PRIORYTET: ŚREDNI - Implementacja próbkowania punktów dla płynniejszego działania przy długich sesjach.
+4. ~~**Optymalizacja wykresów (LTTB)**~~ - ZREALIZOWANE w Sekcji 5 audytu (LTTB do 500 pkt + iteracyjny Douglas-Peucker + `O(N)` Best 1km).
 5. **Widgety na ekranie głównym (Glance)** - PRIORYTET: NISKI - Dodanie wsparcia dla widgetów systemowych Androida.
 
 ### ZREALIZOWANE PRIORYTETY
 - [x] **Najlepsze tempo na km (Best Split)** - Automatyczne wykrywanie najszybszego odcinka 1km w sesji.
 - [x] **Integracja z Health Connect / Strava** - Synchronizacja danych z ekosystemem Google i serwisem Strava.
+- [x] **Bezpieczeństwo P0, higiena sekretów i czyszczenie repozytorium (Sekcja 1 audytu)** - Usunięcie sekretów z kodu źródłowego, wyłączenie logowania `BODY` w Release, szyfrowanie AES-GCM `StravaStorage`, walidacja OAuth CSRF `state`, zawężenie `FileProvider` z sanityzacją nazw plików, limity i transakcyjność importu `.SAE`/`.GPX`, naprawa wygasania subskrypcji Play Billing, rozdzielenie `versionCode` (`10001`/`20001`) oraz usunięcie martwych plików i zależności Maps z `:wear`.
+- [x] **System 12 Feature Flag i wygaszenie Strava API (Sekcja 2 audytu)** - Plik konfiguracyjny `feature-flags.properties` z obsługą lokalnych nadpisań w `local.properties`, pełne wygaszenie Stravy (`feature.strava.enabled=false`) we wszystkich 8 punktach styku, podpięcie pozostałych 11 flag w `:mobile` i `:wear` (w tym bezpieczny powrót do `.DefaultAlias` i flaga `billing_test_unlock`) oraz testy jednostkowe i UI Compose.
+- [x] **Niezawodność danych, indeksy Room, odporność na koniec baterii i protokół synchronizacji z ACK (Sekcja 3 audytu)** - Dodano indeksy `@Index` z migracjami Room (`wear 24 -> 25`, `mobile 25 -> 26`), skrócono checkpoint treningu do `15 s`, poprawiono `batteryReceiver` (`5%` checkpoint, `<= 3%` kontrolowany zapis końcowy), wdrożono `OrphanedWorkoutRecoveryManager` z 30-minutowym oknem wznowienia pauzy, strumieniowanie JSON (`JsonWriter`/`JsonReader` + `Asset.createFromFd`), dwufazowy protokół `/workout_sync_ack`, nie-kaskadowy upsert zachowujący `workout_laps` oraz wykrywanie węzłów przez `CapabilityClient`.
+- [x] **Poprawność logiki treningowej, importów, eksportów i stanu startowego (Sekcja 4 audytu)** - Pełne przeliczanie prędkości, tempa, `bestPace1km`, kadencji, długości kroku i `workout_laps` w `trimWorkout`, obsługa czasu `>= 24h` w `LapManager`, wielowątkowy `DateTimeFormatter`, atomowa migracja historii i ustawień przy zmianie nazwy sportu, oficjalne API `exerciseRouteResult` + `ExerciseRouteRequestContract` dla tras GPS z Health Connect, spersonalizowane kalorie w `GpxImporter`, rzeczywisty profil `HealthData` w `FitExporter`, udostępnienie sportów bez GPS w `+` na `HomeScreen`, przycisk resetu dat w `OverallStatsScreen` oraz testy wielokrotnej pauzy `ACTIVE -> PAUSED -> ACTIVE`.
+- [x] **Wydajność, bateria zegarka, Live Tracking na żądanie, LTTB i wirtualizacja UI (Sekcja 5 audytu)** - Selektywna aktywacja sensorów HR/kroków/barometru/GPS (z kalibracją barometru wyłączającą GPS po pierwszym fixie i trybem `PAUSED_KEEP_WARM` 15 s / off po 3 min), wyłączenie ciągłego 1 Hz `DataClient` na rzecz przejść stanu + subskrypcji `MessageClient` (`/subscribe_live`, `/live_metrics` co 3 s, jednorazowy `/live_trace_backfill`, zdalne `Pauza/Wznów` i `Zakończ`), `HorizontalPager` (4 widgety/strona pod mapą 75%), `LttbDownsampler` (max 500 pkt z zachowaniem ekstremów + iteracyjny Douglas-Peucker), okno przesuwne `O(N)` dla Best 1km, odpięcie `workout_laps` od `combine`, generowanie tylko włączonych wykresów, `MarkerVisibilityChangeListener` Vico, `LazyColumn` w `OverallStatsScreen` i `HomeScreen` oraz zapytanie agregujące SQL `PeriodStatsAggregate` w `WorkoutDao`.
+- [x] **Obsługa uprawnień, ergonomia Wear OS i minifikacja R8 Release (Sekcja 6 audytu)** - `WorkoutPermissionManager` + `PermissionDeniedScreen` na Wear OS i nieblokujący baner lokalizacji na Mobile (z przekierowaniem do ustawień i opcją kontynuacji bez sensora), `ScalingLazyColumn` na `WorkoutReadyScreen`, spójne `wearRotaryScroll` (`AppConstants.ROTARY_SENSITIVITY`) i `LocalIsAmbient` na ekranach zegarka, opis `MAP` wyłącznie dla telefonu w `WorkoutDefinitionEditScreen`, pełna lokalizacja `WorkoutService`, `WorkoutTileService` i `StatisticsScreen`, rzeczywisty licznik treningów z 7 dni w `MainComplicationService`, adnotacje `@Keep`/`@SerializedName`, kompletne `proguard-rules.pro` oraz `isMinifyEnabled = true` + `isShrinkResources = true` w `release` obu modułów (`GsonSerializationRoundTripTest`, `WearPermissionDeniedUiTest`).
+- [x] **Strategia testów i końcowa regresja Release (Sekcja 7 audytu)** - Publikacja `TEST_STRATEGY.md` z macierzą pokrycia `B1–B7`, wynikami finalnego przebiegu (**132 / 132** testów zielonych: `98` `:mobile`, `34` `:wear`), potwierdzeniem `assembleDebug` + `assembleRelease` (R8: `mobile` `11,51 MB`, `wear` `8,87 MB`) i checklistą sprzętową `T1–T4`.
+- [x] **Naprawa eksportu `FileProvider` (`[BUG-09]`, Krok 7.2)** - Zmiana błędnej nazwy metadanych `android.support.FILE_PATHS` na `android.support.FILE_PROVIDER_PATHS` w `mobile/src/main/AndroidManifest.xml`, dodanie `ClipData.newRawUri` w `Intent.ACTION_SEND` (`ActivityListScreen`, `ActivityDetailScreen`) oraz test regresyjny Robolectric `FileProviderExportTest`.
+- [x] **Dwukierunkowa synchronizacja cyklu życia treningu (Plan A)** - Emisja `isFinished = true` i `finishedAvgBpm` w `WorkoutData`, jednorazowe przejście do `WorkoutSummaryScreen` w `WorkoutSession` (także po zdalnym STOP z telefonu lub 3% baterii), idempotentne `ACTION_PAUSE`/`ACTION_RESUME` z jawnym payloadem `"PAUSE"`/`"RESUME"`, `await` na publikacji `/workout_data` + `MessageClient` `status = "FINISHED"`, wskaźnik pauzy na `DynamicWorkoutScreen` i `ActiveWorkoutCard`, pauzowanie/wznawianie GPS w `LiveTrackingService` oraz wybór najświeższego `/workout_data` (**136 / 136** testów zielonych: `100` `:mobile`, `36` `:wear`).

@@ -13,9 +13,12 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkRequest
 import androidx.work.workDataOf
+import com.example.sportapp.config.FeatureFlagProvider
+import com.example.sportapp.config.StaticFeatureFlagProvider
 import com.example.sportapp.data.*
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutPointEntity
+import com.example.sportapp.data.export.FileNameSanitizer
 import com.example.sportapp.data.export.FitExporter
 import com.example.sportapp.data.export.GpxExporter
 import com.example.sportapp.data.model.WorkoutLap
@@ -36,6 +39,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,11 +61,15 @@ class ActivityDetailViewModel @Inject constructor(
     private val exerciseExportUseCase: ExerciseExportUseCase,
     private val exportImportManager: ExportImportManager,
     val healthConnectManager: HealthConnectManager,
-    savedStateHandle: SavedStateHandle
+    savedStateHandle: SavedStateHandle,
+    private val featureFlagProvider: FeatureFlagProvider = StaticFeatureFlagProvider()
 ) : ViewModel() {
-    val activityId: Long = (savedStateHandle.get<String>("activityId")?.toLongOrNull())
-        ?: (savedStateHandle.get<Long>("activityId"))
-        ?: -1L
+    val activityId: Long = when (val raw = savedStateHandle.get<Any>("activityId")) {
+        is Long -> raw
+        is Number -> raw.toLong()
+        is String -> raw.toLongOrNull() ?: -1L
+        else -> -1L
+    }
 
     private val settingsManager = ActivityDetailSettingsManager(context)
 
@@ -141,6 +149,8 @@ class ActivityDetailViewModel @Inject constructor(
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
 
+    private var chartUpdateJob: Job? = null
+
     val chartProducers: Map<String, ChartEntryModelProducer> = mapOf(
         "bpm" to ChartEntryModelProducer(),
         "kalorie_min" to ChartEntryModelProducer(),
@@ -167,44 +177,42 @@ class ActivityDetailViewModel @Inject constructor(
     private fun startDataObservation() {
         val workoutFlow = workoutDao.getWorkoutFlowById(activityId).filterNotNull()
         val pointsFlow = workoutDao.getPointsFlowForWorkout(activityId)
-        val lapsFlow = workoutDao.getLapsFlowForWorkout(activityId)
 
         combine(
             workoutFlow,
             pointsFlow,
-            lapsFlow,
             mobileSettingsManager.settingsFlow
-        ) { workout, points, dbLaps, mSettings ->
-            val effectiveAutoLapDist = workout.autoLapDistance ?: _autoLapDistance.value
-            
-            if (workout.autoLapDistance == null && _autoLapDistance.value == null) {
-                loadAutoLapDistance(workout.activityName)
-            }
+        ) { workout, points, mSettings ->
+            // Odczyt definicji i odcinków jednorazowo — zapis workout_laps nie wyzwala ponownego przeliczania combine
+            val effectiveAutoLapDist = workout.autoLapDistance
+                ?: _autoLapDistance.value
+                ?: repository.getAllDefinitions().first()
+                    .find { it.name == workout.activityName }
+                    ?.autoLapDistance
 
             val data = sessionRepository.calculateSessionData(workout, points)
             _sessionData.value = data
             _autoLapDistance.value = effectiveAutoLapDist
-            updateCharts(data)
-            
+
+            val dbLaps = workoutDao.getLapsForWorkout(activityId)
             if (effectiveAutoLapDist != null && effectiveAutoLapDist > 0) {
                 val generatedLaps = lapManager.processLaps(activityId, points, effectiveAutoLapDist)
-                
                 _laps.value = generatedLaps
-                
+
                 val hasChanges = if (generatedLaps.size != dbLaps.size) {
                     true
                 } else if (generatedLaps.isNotEmpty() && dbLaps.isNotEmpty()) {
                     val lastNew = generatedLaps.last()
                     val lastOld = dbLaps.last()
-                    lastNew.durationMillis != lastOld.durationMillis || 
-                    lastNew.distanceMeters != lastOld.distanceMeters ||
-                    lastNew.endLocationIndex != lastOld.endLocationIndex
+                    lastNew.durationMillis != lastOld.durationMillis ||
+                        lastNew.distanceMeters != lastOld.distanceMeters ||
+                        lastNew.endLocationIndex != lastOld.endLocationIndex
                 } else {
                     false
                 }
 
                 if (hasChanges) {
-                    viewModelScope.launch(Dispatchers.IO) {
+                    withContext(Dispatchers.IO) {
                         try {
                             workoutDao.updateLapsForWorkout(activityId, generatedLaps)
                         } catch (e: Exception) {
@@ -215,37 +223,47 @@ class ActivityDetailViewModel @Inject constructor(
             } else {
                 _laps.value = dbLaps
             }
-            
+
             _hrZoneResult.value = HeartRateMath.calculateZones(points, mSettings.healthData.maxHR, mSettings.language.texts)
         }
-        .flowOn(Dispatchers.Default)
-        .launchIn(viewModelScope)
+            .flowOn(Dispatchers.Default)
+            .launchIn(viewModelScope)
+
+        val enabledChartsFlow = settings
+            .map { s -> s.visibleCharts.filter { it.isEnabled }.map { it.id }.toSet() }
+            .distinctUntilChanged()
+
+        combine(_sessionData.filterNotNull(), enabledChartsFlow) { data, enabledChartIds ->
+            data to enabledChartIds
+        }
+            .onEach { (data, enabledChartIds) ->
+                updateCharts(data, enabledChartIds)
+            }
+            .launchIn(viewModelScope)
     }
 
-    private suspend fun loadAutoLapDistance(activityName: String) {
-        val definitions = repository.getAllDefinitions().first()
-        val definition = definitions.find { it.name == activityName }
-        _autoLapDistance.value = definition?.autoLapDistance
-    }
-
-    private fun updateCharts(data: SessionData) {
-        viewModelScope.launch(Dispatchers.Default) {
+    private fun updateCharts(data: SessionData, enabledChartIds: Set<String>) {
+        chartUpdateJob?.cancel()
+        chartUpdateJob = viewModelScope.launch(Dispatchers.Default) {
             val results = mutableMapOf<String, List<com.patrykandpatrick.vico.core.entry.ChartEntry>>()
-            
+
             chartProducers.forEach { (id, _) ->
+                if (id !in enabledChartIds) return@forEach
                 try {
                     val points = data.charts[id] ?: emptyList()
                     if (points.isNotEmpty()) {
-                        val base = if (points.size >= 10 && id in listOf("bpm", "kroki_min", "wysokosc", "predkosc", "predkosc_kroki", "pressure", "avg_step_length_over_time")) {
+                        val base = if (points.size >= 10 && id in SMOOTHED_CHART_IDS) {
                             points.windowed(10, 1, true) { window ->
                                 val valid = window.filterNotNull()
                                 if (valid.isEmpty()) null else valid.average().toFloat()
                             }
                         } else points
 
-                        results[id] = base.mapIndexedNotNull { index, value ->
-                            if (value == null || value.isNaN()) null else entryOf(index, value)
+                        val indexed = base.mapIndexedNotNull { index, value ->
+                            if (value == null || value.isNaN()) null else IndexedPoint(index, value)
                         }
+                        val sampled = LttbDownsampler.downsample(indexed, LttbDownsampler.DEFAULT_MAX_POINTS)
+                        results[id] = sampled.map { pt -> entryOf(pt.index, pt.value) }
                     }
                 } catch (e: Exception) {
                     Log.e("ChartDebug", "Błąd mapowania (detail) dla $id", e)
@@ -254,8 +272,7 @@ class ActivityDetailViewModel @Inject constructor(
 
             withContext(Dispatchers.Main) {
                 results.forEach { (id, entries) ->
-                    val producer = chartProducers[id]
-                    producer?.setEntries(entries)
+                    chartProducers[id]?.setEntries(entries)
                 }
             }
         }
@@ -348,44 +365,9 @@ class ActivityDetailViewModel @Inject constructor(
     }
 
     private fun findBest1kmSegment(points: List<WorkoutPointEntity>): List<LatLng> {
-        if (points.size < 2) return emptyList()
-        
-        var bestDuration = Long.MAX_VALUE
-        var bestRange: IntRange? = null
-        
-        for (i in points.indices) {
-            val startDist = points[i].distanceGps ?: points[i].distanceSteps ?: 0
-            for (j in i + 1 until points.size) {
-                val MathDist = points[j].distanceGps ?: points[j].distanceSteps ?: 0
-                val deltaDist = MathDist - startDist
-                
-                if (deltaDist >= 1000) {
-                    val startTime = parseTime(points[i].time)
-                    val endTime = parseTime(points[j].time)
-                    val duration = endTime - startTime
-                    
-                    if (duration > 0 && duration < bestDuration) {
-                        bestDuration = duration
-                        bestRange = i..j
-                    }
-                    break 
-                }
-            }
-        }
-        
-        return bestRange?.let { range ->
-            points.slice(range).mapNotNull { p ->
-                if (p.latitude != null && p.longitude != null) LatLng(p.latitude, p.longitude) else null
-            }
-        } ?: emptyList()
-    }
-
-    private fun parseTime(timeStr: String): Long {
-        return try {
-            val sdf = SimpleDateFormat("HH:mm:ss", Locale.US)
-            sdf.parse(timeStr)?.time ?: 0L
-        } catch (e: Exception) {
-            0L
+        val bestRange = findBest1kmSegmentIndices(points) ?: return emptyList()
+        return points.slice(bestRange).mapNotNull { p ->
+            if (p.latitude != null && p.longitude != null) LatLng(p.latitude, p.longitude) else null
         }
     }
 
@@ -399,22 +381,24 @@ class ActivityDetailViewModel @Inject constructor(
         if (id == -1L || _isExporting.value) return
         viewModelScope.launch {
             _isExporting.value = true
-            
-            if (toHealthConnect) {
+
+            if (toHealthConnect && featureFlagProvider.isHealthConnectEnabled) {
                 val result = exerciseExportUseCase.exportActivityToHC(id)
                 _exportResult.value = result
             }
-            
-            if (toStrava) {
+
+            if (toStrava && featureFlagProvider.isStravaEnabled) {
                 enqueueStravaSync(id)
             }
-            
+
             _isExporting.value = false
         }
     }
 
     fun exportToFile(useSae: Boolean) {
         if (activityId == -1L) return
+        if (useSae && !featureFlagProvider.isExportSaeEnabled) return
+        if (!useSae && !featureFlagProvider.isExportGpxEnabled) return
         viewModelScope.launch {
             val texts = mobileSettings.value.language.texts
             _fileExportState.value = ExportState.Exporting(0f, texts.VM_EXPORT_INITIALIZING)
@@ -425,13 +409,12 @@ class ActivityDetailViewModel @Inject constructor(
                 exportDir.mkdirs()
 
                 val sdf = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US)
-                val baseName = "${workout.activityName}_${sdf.format(Date(workout.startTime))}"
-                    .replace(" ", "_")
-                    .replace(":", "")
-                
-                val extension = if (useSae) "sae" else "gpx"
+                val safeActivity = FileNameSanitizer.sanitizeBaseName(workout.activityName)
+                val baseName = "${safeActivity}_${sdf.format(Date(workout.startTime))}"
+
+                val extension = FileNameSanitizer.sanitizeExtension(if (useSae) "sae" else "gpx")
                 val fileName = "$baseName.$extension"
-                val file = File(exportDir, fileName)
+                val file = FileNameSanitizer.resolveSafeExportFile(exportDir, fileName)
 
                 if (useSae) {
                     val saeContent = exportImportManager.exportToSae(activityId)
@@ -454,6 +437,8 @@ class ActivityDetailViewModel @Inject constructor(
 
     fun exportUriToFormat(uri: android.net.Uri, format: ExportFormat) {
         if (activityId == -1L) return
+        if (format == ExportFormat.FIT && !featureFlagProvider.isExportFitEnabled) return
+        if (format == ExportFormat.GPX && !featureFlagProvider.isExportGpxEnabled) return
         viewModelScope.launch {
             val texts = mobileSettings.value.language.texts
             _fileExportState.value = ExportState.Exporting(0f, texts.VM_EXPORT_INITIALIZING)
@@ -465,7 +450,7 @@ class ActivityDetailViewModel @Inject constructor(
                     
                     val exporter = when (format) {
                         ExportFormat.GPX -> GpxExporter()
-                        ExportFormat.FIT -> FitExporter()
+                        ExportFormat.FIT -> FitExporter(mobileSettings.value.healthData)
                     }
                     val data = exporter.generateExport(workout, points, laps)
                     
@@ -483,10 +468,10 @@ class ActivityDetailViewModel @Inject constructor(
     suspend fun getExportFileName(format: ExportFormat): String = withContext(Dispatchers.IO) {
         val workout = repository.getWorkoutById(activityId) ?: throw Exception("Workout not found")
         val sdf = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US)
-        val baseName = "${workout.activityName}_${sdf.format(Date(workout.startTime))}"
-            .replace(" ", "_")
-            .replace(":", "")
-        "$baseName.${format.name.lowercase()}"
+        val safeActivity = FileNameSanitizer.sanitizeBaseName(workout.activityName)
+        val baseName = "${safeActivity}_${sdf.format(Date(workout.startTime))}"
+        val ext = FileNameSanitizer.sanitizeExtension(format.name)
+        "$baseName.$ext"
     }
 
     fun resetFileExportState() {
@@ -494,6 +479,7 @@ class ActivityDetailViewModel @Inject constructor(
     }
 
     private fun enqueueStravaSync(workoutId: Long) {
+        if (!featureFlagProvider.isStravaEnabled) return
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
@@ -534,5 +520,48 @@ class ActivityDetailViewModel @Inject constructor(
 
     fun clearError() {
         _error.value = null
+    }
+
+    companion object {
+        private val SMOOTHED_CHART_IDS = setOf(
+            "bpm", "kroki_min", "wysokosc", "predkosc", "predkosc_kroki", "pressure", "avg_step_length_over_time"
+        )
+
+        /**
+         * Wyszukuje najszybszy odcinek >= 1000 m w złożoności O(N) metodą dwóch wskaźników
+         * na podstawie `LapManager.parseElapsedMillis` (bezpieczne dla sesji >= 24h).
+         */
+        internal fun findBest1kmSegmentIndices(points: List<WorkoutPointEntity>): IntRange? {
+            if (points.size < 2) return null
+
+            val cumDist = DoubleArray(points.size)
+            val elapsedMs = LongArray(points.size)
+            var maxDistSoFar = 0.0
+            for (i in points.indices) {
+                val rawDist = (points[i].distanceGps ?: points[i].distanceSteps ?: 0).toDouble()
+                if (rawDist > maxDistSoFar) maxDistSoFar = rawDist
+                cumDist[i] = maxDistSoFar
+                elapsedMs[i] = LapManager.parseElapsedMillis(points[i].time)
+            }
+
+            if (maxDistSoFar < 1000.0) return null
+
+            var left = 0
+            var bestDuration = Long.MAX_VALUE
+            var bestRange: IntRange? = null
+            for (right in 1 until points.size) {
+                while (left + 1 < right && cumDist[right] - cumDist[left + 1] >= 1000.0) {
+                    left++
+                }
+                if (cumDist[right] - cumDist[left] >= 1000.0) {
+                    val duration = elapsedMs[right] - elapsedMs[left]
+                    if (duration > 0L && duration < bestDuration) {
+                        bestDuration = duration
+                        bestRange = left..right
+                    }
+                }
+            }
+            return bestRange
+        }
     }
 }

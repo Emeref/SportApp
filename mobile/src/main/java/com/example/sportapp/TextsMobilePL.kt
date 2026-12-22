@@ -625,4 +625,18 @@ object TextsMobilePL : MobileTexts {
     override val FILTER_DISTANCE_STEPS = "Odległość (kroki)"
     override val FILTER_DURATION = "Czas trwania"
     override val FILTER_RESET = "Wyczyść"
+
+    // Live Tracking - remote controls (B6)
+    override val LIVE_TRACKING_ACTION_PAUSE = "Wstrzymaj"
+    override val LIVE_TRACKING_ACTION_RESUME = "Wznów"
+    override val LIVE_TRACKING_ACTION_STOP = "Zakończ trening"
+    override val LIVE_TRACKING_STOP_CONFIRM_TITLE = "Zakończyć trening?"
+    override val LIVE_TRACKING_STOP_CONFIRM_DESC = "Trening zostanie zakończony i zapisany na zegarku."
+
+    // Permissions & MAP phone-only clarification (Krok 6.1, 6.2)
+    override val PERM_LOCATION_DENIED_TITLE = "Brak uprawnień lokalizacji"
+    override val PERM_LOCATION_DENIED_DESC = "Aby wyświetlać mapę na żywo i zapisywać trasę GPS z telefonu, włącz uprawnienia lokalizacji w ustawieniach aplikacji."
+    override val PERM_OPEN_SETTINGS = "Otwórz ustawienia"
+    override val PERM_CONTINUE_WITHOUT_MAP = "Kontynuuj bez mapy"
+    override val DEF_MAP_PHONE_ONLY_NOTE = "Tylko zapis śladu GPS i podgląd mapy na telefonie (nigdy na zegarku)."
 }

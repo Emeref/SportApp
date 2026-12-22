@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.sportapp.LocalMobileTexts
+import com.example.sportapp.config.LocalFeatureFlags
 import com.example.sportapp.data.strava.StravaStorage
 import kotlinx.coroutines.launch
 import com.example.sportapp.BuildConfig
@@ -41,6 +42,7 @@ fun StravaSettingsScreen(
     onBack: () -> Unit
 ) {
     val texts = LocalMobileTexts.current
+    val featureFlags = LocalFeatureFlags.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isConnected by stravaStorage.isConnected.collectAsState(initial = false)
@@ -111,20 +113,26 @@ fun StravaSettingsScreen(
                             .fillMaxWidth()
                             .height(48.dp)
                             .clickable {
-                                val clientId = BuildConfig.STRAVA_CLIENT_ID
+                                val clientId = BuildConfig.STRAVA_CLIENT_ID.trim()
+                                if (clientId.isBlank()) return@clickable
                                 val redirectUri = "sportapp://strava"
-                                
-                                val authUrl = Uri.parse("https://www.strava.com/oauth/authorize")
-                                    .buildUpon()
-                                    .appendQueryParameter("client_id", clientId)
-                                    .appendQueryParameter("redirect_uri", redirectUri)
-                                    .appendQueryParameter("response_type", "code")
-                                    .appendQueryParameter("approval_prompt", "auto")
-                                    .appendQueryParameter("scope", "activity:write,activity:read_all")
-                                    .build()
-                                
-                                val intent = CustomTabsIntent.Builder().build()
-                                intent.launchUrl(context, authUrl)
+                                val oauthState = StravaStorage.generateOAuthState()
+
+                                scope.launch {
+                                    stravaStorage.savePendingOAuthState(oauthState)
+                                    val authUrl = Uri.parse("https://www.strava.com/oauth/authorize")
+                                        .buildUpon()
+                                        .appendQueryParameter("client_id", clientId)
+                                        .appendQueryParameter("redirect_uri", redirectUri)
+                                        .appendQueryParameter("response_type", "code")
+                                        .appendQueryParameter("approval_prompt", "auto")
+                                        .appendQueryParameter("scope", "activity:write,activity:read_all")
+                                        .appendQueryParameter("state", oauthState)
+                                        .build()
+
+                                    val intent = CustomTabsIntent.Builder().build()
+                                    intent.launchUrl(context, authUrl)
+                                }
                             }
                     )
                 }
@@ -193,7 +201,7 @@ fun StravaSettingsScreen(
                                         }
                                     ) {
                                         RadioButton(
-                                            selected = settingsState.defaultExportFormat == ExportFormat.GPX,
+                                            selected = settingsState.defaultExportFormat == ExportFormat.GPX || !featureFlags.isExportFitEnabled,
                                             onClick = {
                                                 scope.launch {
                                                     settingsManager.saveSettings(settingsState.copy(defaultExportFormat = ExportFormat.GPX))
@@ -203,23 +211,25 @@ fun StravaSettingsScreen(
                                         Text("GPX")
                                     }
                                     
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.clickable {
-                                            scope.launch {
-                                                settingsManager.saveSettings(settingsState.copy(defaultExportFormat = ExportFormat.FIT))
-                                            }
-                                        }
-                                    ) {
-                                        RadioButton(
-                                            selected = settingsState.defaultExportFormat == ExportFormat.FIT,
-                                            onClick = {
+                                    if (featureFlags.isExportFitEnabled) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.clickable {
                                                 scope.launch {
                                                     settingsManager.saveSettings(settingsState.copy(defaultExportFormat = ExportFormat.FIT))
                                                 }
                                             }
-                                        )
-                                        Text("FIT")
+                                        ) {
+                                            RadioButton(
+                                                selected = settingsState.defaultExportFormat == ExportFormat.FIT,
+                                                onClick = {
+                                                    scope.launch {
+                                                        settingsManager.saveSettings(settingsState.copy(defaultExportFormat = ExportFormat.FIT))
+                                                    }
+                                                }
+                                            )
+                                            Text("FIT")
+                                        }
                                     }
                                 }
                             }

@@ -2,8 +2,6 @@ package com.example.sportapp.data
 
 import com.example.sportapp.data.db.WorkoutPointEntity
 import com.example.sportapp.data.model.WorkoutLap
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,7 +20,6 @@ class LapManager @Inject constructor() {
     ): List<WorkoutLap> {
         if (points.size < 2 || autoLapDistance <= 0) return emptyList()
 
-        val timeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
         val resultLaps = mutableListOf<WorkoutLap>()
         
         var currentLapStartIdx = 0
@@ -44,7 +41,7 @@ class LapManager @Inject constructor() {
                 // Dodajemy odcinek tylko jeśli zawiera jakieś punkty (index > currentLapStartIdx)
                 if (index > currentLapStartIdx) {
                     val lapPoints = points.subList(currentLapStartIdx, index + 1)
-                    val lap = calculateLapStats(workoutId, lapNumber, currentLapStartIdx, index, lapPoints, timeFormatter)
+                    val lap = calculateLapStats(workoutId, lapNumber, currentLapStartIdx, index, lapPoints)
                     resultLaps.add(lap)
                     
                     // Jeśli to był próg dystansu (a nie tylko koniec trasy), przygotuj kolejny odcinek
@@ -67,16 +64,14 @@ class LapManager @Inject constructor() {
         lapNumber: Int,
         startIdx: Int,
         endIdx: Int,
-        points: List<WorkoutPointEntity>,
-        timeFormatter: DateTimeFormatter
+        points: List<WorkoutPointEntity>
     ): WorkoutLap {
         val firstPoint = points.first()
         val lastPoint = points.last()
 
-        val startTime = try { LocalTime.parse(firstPoint.time, timeFormatter) } catch (e: Exception) { LocalTime.MIN }
-        val endTime = try { LocalTime.parse(lastPoint.time, timeFormatter) } catch (e: Exception) { LocalTime.MIN }
-        
-        val durationMillis = java.time.Duration.between(startTime, endTime).toMillis()
+        val startMillis = parseElapsedMillis(firstPoint.time)
+        val endMillis = parseElapsedMillis(lastPoint.time)
+        val durationMillis = (endMillis - startMillis).coerceAtLeast(0L)
         
         val startDist = firstPoint.distanceGps?.toDouble() ?: firstPoint.distanceSteps?.toDouble() ?: 0.0
         val endDist = lastPoint.distanceGps?.toDouble() ?: lastPoint.distanceSteps?.toDouble() ?: 0.0
@@ -115,5 +110,20 @@ class LapManager @Inject constructor() {
             startLocationIndex = startIdx,
             endLocationIndex = endIdx
         )
+    }
+
+    companion object {
+        internal fun parseElapsedMillis(timeStr: String): Long {
+            val parts = timeStr.trim().split(":")
+            return try {
+                when (parts.size) {
+                    3 -> (parts[0].toLong() * 3600L + parts[1].toLong() * 60L + parts[2].toLong()) * 1000L
+                    2 -> (parts[0].toLong() * 60L + parts[1].toLong()) * 1000L
+                    else -> 0L
+                }
+            } catch (_: NumberFormatException) {
+                0L
+            }
+        }
     }
 }

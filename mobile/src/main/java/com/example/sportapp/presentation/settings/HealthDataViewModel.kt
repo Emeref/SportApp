@@ -5,6 +5,8 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.*
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.sportapp.config.FeatureFlagProvider
+import com.example.sportapp.config.StaticFeatureFlagProvider
 import com.example.sportapp.data.IUserHealthRepository
 import com.example.sportapp.healthconnect.HealthDataSyncResult
 import com.example.sportapp.healthconnect.HealthDataSyncUseCase
@@ -24,7 +26,8 @@ enum class HealthField {
 class HealthDataViewModel @Inject constructor(
     private val healthConnectManager: HealthConnectManager,
     private val syncUseCase: HealthDataSyncUseCase,
-    private val repository: IUserHealthRepository
+    private val repository: IUserHealthRepository,
+    private val featureFlagProvider: FeatureFlagProvider = StaticFeatureFlagProvider()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HealthDataSyncState())
@@ -38,12 +41,17 @@ class HealthDataViewModel @Inject constructor(
     }
 
     fun checkHealthConnectAvailability() {
+        if (!featureFlagProvider.isHealthConnectEnabled) {
+            _uiState.update { it.copy(isAvailable = false) }
+            return
+        }
         val available = healthConnectManager.isAvailable()
         Log.d("HealthDataVM", "Health Connect available: $available")
         _uiState.update { it.copy(isAvailable = available) }
     }
 
     fun onSyncClick(onPermissionRequired: (Set<String>) -> Unit) {
+        if (!featureFlagProvider.isHealthConnectEnabled) return
         viewModelScope.launch {
             val permissions = healthConnectManager.profilePermissions
             if (healthConnectManager.hasPermissions(permissions)) {
@@ -108,6 +116,7 @@ class HealthDataViewModel @Inject constructor(
     }
 
     fun syncHealthData(fieldsToSync: Set<HealthField>? = null) {
+        if (!featureFlagProvider.isHealthConnectEnabled) return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {

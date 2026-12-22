@@ -1,6 +1,8 @@
 package com.example.sportapp.presentation.support
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,8 +29,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.R
+import com.example.sportapp.config.LocalFeatureFlags
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -37,8 +41,9 @@ fun SupportScreen(
     viewModel: SupportViewModel = hiltViewModel()
 ) {
     val texts = LocalMobileTexts.current
-    val tiers by viewModel.uiState.collectAsState()
-    val context = LocalContext.current as Activity
+    val featureFlags = LocalFeatureFlags.current
+    val tiers by viewModel.uiState.collectAsStateWithLifecycle()
+    val activity = LocalContext.current.findActivity()
 
     Scaffold(
         topBar = {
@@ -48,7 +53,11 @@ fun SupportScreen(
                         text = texts.SUPPORT_TITLE,
                         modifier = Modifier.combinedClickable(
                             onClick = {},
-                            onLongClick = { viewModel.debugUnlockAll() }
+                            onLongClick = if (featureFlags.isBillingTestUnlockEnabled) {
+                                { viewModel.debugUnlockAll() }
+                            } else {
+                                null
+                            }
                         )
                     )
                 },
@@ -84,11 +93,11 @@ fun SupportScreen(
                 }
             }
 
-            items(tiers) { tier ->
+            items(tiers, key = { it.level }) { tier ->
                 SupportTierItem(
                     tier = tier,
-                    onMonthly = { viewModel.purchaseMonthly(context, tier) },
-                    onLifetime = { viewModel.purchaseLifetime(context, tier) },
+                    onMonthly = { activity?.let { viewModel.purchaseMonthly(it, tier) } },
+                    onLifetime = { activity?.let { viewModel.purchaseLifetime(it, tier) } },
                     onActivate = { viewModel.setIcon(tier.level) }
                 )
             }
@@ -208,4 +217,10 @@ private fun getTierIconRes(level: Int): Int {
         6 -> R.drawable.logo_apki_czarne
         else -> R.drawable.logo_apki_biale
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

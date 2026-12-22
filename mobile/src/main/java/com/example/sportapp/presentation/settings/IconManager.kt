@@ -3,13 +3,16 @@ package com.example.sportapp.presentation.settings
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import com.example.sportapp.config.FeatureFlagProvider
+import com.example.sportapp.config.StaticFeatureFlagProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class IconManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val featureFlagProvider: FeatureFlagProvider = StaticFeatureFlagProvider()
 ) {
     private val packageManager = context.packageManager
     private val packageName = context.packageName
@@ -24,8 +27,16 @@ class IconManager @Inject constructor(
         "$packageName.Tier6Alias"
     )
 
+    fun resolveEffectiveTier(requestedTier: Int): Int {
+        return if (featureFlagProvider.isSupportBillingEnabled) {
+            requestedTier.coerceIn(0, 6)
+        } else {
+            0
+        }
+    }
+
     fun setActiveTier(tier: Int) {
-        val targetIndex = tier.coerceIn(0, 6)
+        val targetIndex = resolveEffectiveTier(tier)
         
         aliases.forEachIndexed { index, aliasName ->
             val state = if (index == targetIndex) {
@@ -35,11 +46,21 @@ class IconManager @Inject constructor(
             }
             
             try {
-                packageManager.setComponentEnabledSetting(
-                    ComponentName(context, aliasName),
-                    state,
-                    PackageManager.DONT_KILL_APP
-                )
+                val component = ComponentName(context, aliasName)
+                val currentState = packageManager.getComponentEnabledSetting(component)
+                val effectiveCurrentState = if (currentState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) {
+                    if (index == 0) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                } else {
+                    currentState
+                }
+                if (effectiveCurrentState != state) {
+                    packageManager.setComponentEnabledSetting(
+                        component,
+                        state,
+                        PackageManager.DONT_KILL_APP
+                    )
+                }
             } catch (e: Exception) {
                 // Log or handle error if an alias is missing in manifest
             }

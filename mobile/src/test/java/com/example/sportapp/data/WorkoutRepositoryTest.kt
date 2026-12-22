@@ -10,6 +10,7 @@ import com.example.sportapp.data.db.WorkoutEntity
 import com.example.sportapp.healthconnect.model.ExerciseSessionSyncDto
 import com.example.sportapp.healthconnect.model.SessionTimeSeries
 import com.example.sportapp.healthconnect.model.SpeedSample
+import com.example.sportapp.presentation.settings.ReportingPeriod
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -157,5 +158,66 @@ class WorkoutRepositoryTest {
         assertNull(items[0].rawDistanceSteps)
         assertNull(items[0].rawAvgSpeedGps)
         assertNull(items[0].rawAvgSpeedSteps)
+    }
+
+    @Test
+    fun `SQL period aggregate returns zeroes on empty DB and filters by period with 1800s maxAvgSpeed threshold`() = runTest {
+        val emptyStats = repository.getStatsForPeriod(ReportingPeriod.WEEK)
+        assertEquals(0, emptyStats["count"])
+        assertEquals(0.0, emptyStats["calories"] as Double, 0.001)
+        assertEquals(0.0, emptyStats["max_avg_speed"] as Double, 0.001)
+        assertEquals(0L, emptyStats["steps"])
+
+        val now = System.currentTimeMillis()
+        // Old workout outside WEEK (30 days ago) — must be excluded from WEEK
+        repository.insertWorkout(
+            WorkoutEntity(
+                activityName = "Cycling",
+                startTime = now - 30L * 86_400_000L,
+                durationFormatted = "01:00:00",
+                durationSeconds = 3600L,
+                distanceGps = 40_000.0,
+                totalCalories = 900.0,
+                steps = 0
+            )
+        )
+        // Short sprint within WEEK (< 1800s) — counted in totals, excluded from max_avg_speed
+        repository.insertWorkout(
+            WorkoutEntity(
+                activityName = "Running",
+                startTime = now - 2L * 86_400_000L,
+                durationFormatted = "00:10:00",
+                durationSeconds = 600L,
+                distanceGps = 3_000.0, // 18 km/h but < 1800s!
+                totalCalories = 200.0,
+                steps = 1_500,
+                avgBpm = 160.0
+            )
+        )
+        // Long workout within WEEK (>= 1800s) — eligible for max_avg_speed (10 km in 1h = 10 km/h)
+        repository.insertWorkout(
+            WorkoutEntity(
+                activityName = "Running",
+                startTime = now - 1L * 86_400_000L,
+                durationFormatted = "01:00:00",
+                durationSeconds = 3600L,
+                distanceGps = 10_000.0,
+                totalCalories = 600.0,
+                steps = 8_500,
+                avgBpm = 140.0
+            )
+        )
+
+        val weekStats = repository.getStatsForPeriod(ReportingPeriod.WEEK)
+        assertEquals(2, weekStats["count"])
+        assertEquals(13_000.0, weekStats["distanceGpsM"] as Double, 0.001)
+        assertEquals(800.0, weekStats["calories"] as Double, 0.001)
+        assertEquals(10_000L, weekStats["steps"])
+        assertEquals(150.0, weekStats["avgBpm"] as Double, 0.001)
+        assertEquals(10.0, weekStats["max_avg_speed"] as Double, 0.001)
+
+        val flowStats = repository.getStatsForPeriodFlow(ReportingPeriod.YEAR).first()
+        assertEquals(3, flowStats["count"])
+        assertEquals(40.0, flowStats["max_avg_speed"] as Double, 0.001)
     }
 }

@@ -5,6 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
+import com.example.sportapp.config.AppFeatureFlags
+import com.example.sportapp.config.StaticFeatureFlagProvider
 import com.example.sportapp.data.db.SyncMetadataDao
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutEntity
@@ -72,13 +74,14 @@ class StravaSyncWorkerTest {
                     workerParameters: androidx.work.WorkerParameters
                 ): ListenableWorker? {
                     return StravaSyncWorker(
-                        appContext, 
-                        workerParameters, 
-                        workoutDao, 
-                        syncMetadataDao, 
-                        stravaUploadApi, 
+                        appContext,
+                        workerParameters,
+                        workoutDao,
+                        syncMetadataDao,
+                        stravaUploadApi,
                         stravaStorage,
-                        settingsManager
+                        settingsManager,
+                        StaticFeatureFlagProvider(AppFeatureFlags(isStravaEnabled = true))
                     )
                 }
             })

@@ -6,11 +6,14 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.sportapp.MobileTexts
+import com.example.sportapp.config.FeatureFlagProvider
+import com.example.sportapp.config.StaticFeatureFlagProvider
 import com.example.sportapp.data.ExportImportManager
 import com.example.sportapp.data.GpxGenerator
 import com.example.sportapp.data.GpxImporter
 import com.example.sportapp.data.IWorkoutRepository
 import com.example.sportapp.data.ZipManager
+import com.example.sportapp.data.export.FileNameSanitizer
 import com.example.sportapp.data.model.WorkoutDefinition
 import com.example.sportapp.presentation.settings.AppLanguage
 import com.example.sportapp.presentation.settings.MobileSettingsManager
@@ -125,7 +128,8 @@ class ActivityListViewModel @Inject constructor(
     private val gpxImporter: GpxImporter,
     private val settingsManager: MobileSettingsManager,
     private val exportImportManager: ExportImportManager,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val featureFlagProvider: FeatureFlagProvider = StaticFeatureFlagProvider()
 ) : ViewModel() {
 
     private val _activityTypes = MutableStateFlow<List<String>>(emptyList())
@@ -291,6 +295,8 @@ class ActivityListViewModel @Inject constructor(
     }
 
     fun exportSelected(useSae: Boolean = false) {
+        if (useSae && !featureFlagProvider.isExportSaeEnabled) return
+        if (!useSae && !featureFlagProvider.isExportGpxEnabled) return
         if (_selectedIds.value.isEmpty()) return
 
         viewModelScope.launch {
@@ -319,16 +325,15 @@ class ActivityListViewModel @Inject constructor(
                         texts.vmExportGenerating(workout.activityName, index + 1, ids.size)
                     )
 
-                    val baseName = "${workout.activityName}_${sdf.format(Date(workout.startTime))}"
-                        .replace(" ", "_")
-                        .replace(":", "")
-                    
+                    val safeActivity = FileNameSanitizer.sanitizeBaseName(workout.activityName)
+                    val baseName = "${safeActivity}_${sdf.format(Date(workout.startTime))}"
+
                     val count = usedFileNames.getOrDefault(baseName, 0)
-                    val extension = if (useSae) "sae" else "gpx"
+                    val extension = FileNameSanitizer.sanitizeExtension(if (useSae) "sae" else "gpx")
                     val fileName = if (count == 0) "$baseName.$extension" else "${baseName}_${count + 1}.$extension"
                     usedFileNames[baseName] = count + 1
-                    
-                    val file = File(exportDir, fileName)
+
+                    val file = FileNameSanitizer.resolveSafeExportFile(exportDir, fileName)
                     if (useSae) {
                         val saeContent = exportImportManager.exportToSae(id)
                         file.writeText(saeContent)
@@ -350,7 +355,10 @@ class ActivityListViewModel @Inject constructor(
                     _exportState.value = ExportState.Success(uri, false)
                 } else {
                     _exportState.value = ExportState.Exporting(0.9f, texts.VM_EXPORT_ZIPPING)
-                    val zipFile = File(exportDir, "SportApp_Export_${sdf.format(Date())}.zip")
+                    val zipFile = FileNameSanitizer.resolveSafeExportFile(
+                        exportDir,
+                        "SportApp_Export_${sdf.format(Date())}.zip"
+                    )
                     ZipManager().zipFiles(generatedFiles, zipFile)
                     val uri = FileProvider.getUriForFile(context, "com.example.sportapp.fileprovider", zipFile)
                     _exportState.value = ExportState.Success(uri, true)
@@ -371,6 +379,7 @@ class ActivityListViewModel @Inject constructor(
     }
 
     fun importGpx(uri: Uri, definition: WorkoutDefinition) {
+        if (!featureFlagProvider.isExportGpxEnabled) return
         viewModelScope.launch {
             _importState.value = ImportState.Loading
             val texts = getTexts()
@@ -402,6 +411,7 @@ class ActivityListViewModel @Inject constructor(
     }
 
     fun importSae(uri: Uri) {
+        if (!featureFlagProvider.isExportSaeEnabled) return
         viewModelScope.launch {
             _importState.value = ImportState.Loading
             val texts = getTexts()
@@ -424,12 +434,12 @@ class ActivityListViewModel @Inject constructor(
         viewModelScope.launch {
             val texts = getTexts()
             try {
-                val workoutId = repository.insertWorkout(result.workout)
-                val points = result.points.map { it.copy(workoutId = workoutId) }
-                repository.insertPoints(points)
-                val laps = result.laps.map { it.copy(workoutId = workoutId) }
-                repository.insertLaps(laps)
-                
+                repository.insertWorkoutWithPointsAndLaps(
+                    workout = result.workout,
+                    points = result.points,
+                    laps = result.laps
+                )
+
                 _importState.value = ImportState.Success(texts.VM_IMPORT_SUCCESS)
                 refreshActivityTypes()
             } catch (e: Exception) {

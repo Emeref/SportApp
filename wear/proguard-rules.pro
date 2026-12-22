@@ -1,21 +1,47 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# SportApp :wear — ProGuard / R8 rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve line numbers and annotations for diagnostics, Gson, Room, Hilt
+-keepattributes SourceFile,LineNumberTable
+-keepattributes Signature,InnerClasses,EnclosingMethod
+-keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,AnnotationDefault
+-keepattributes *Annotation*
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# @Keep classes & members
+-keep @androidx.annotation.Keep class * { *; }
+-keepclassmembers class * {
+    @androidx.annotation.Keep *;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Enum values() and valueOf(String) used by Gson / DataStore / Room
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
+# Gson & TypeToken reflection
+-keep class com.google.gson.** { *; }
+-keep class * extends com.google.gson.reflect.TypeToken
+-keepclassmembers class * extends com.google.gson.reflect.TypeToken { *; }
+-keepclassmembers class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+
+# App Room entities, Data Layer payloads & DataStore models
+-keep class com.example.sportapp.data.db.** { *; }
+-keep class com.example.sportapp.data.model.** { *; }
+-keep class com.example.sportapp.presentation.settings.HealthData { *; }
+-keep class com.example.sportapp.presentation.settings.Gender { *; }
+-keep class com.example.sportapp.presentation.settings.WidgetItem { *; }
+-keep class com.example.sportapp.presentation.settings.ReportingPeriod { *; }
+-keep class com.example.sportapp.presentation.settings.ScreenBehavior { *; }
+-keep class com.example.sportapp.presentation.settings.AppLanguage { *; }
+-keep class com.example.sportapp.presentation.settings.UserSettings { *; }
+-keep class com.example.sportapp.presentation.workout.LiveMetricsPayload { *; }
+-keep class com.example.sportapp.presentation.workout.LiveTraceBackfillPayload { *; }
+
+# Wear OS Tiles / Complications / Horologist / Ongoing Activity
+-keep class androidx.wear.tiles.** { *; }
+-keep class androidx.wear.watchface.** { *; }
+-keep class androidx.wear.ongoing.** { *; }
+-dontwarn javax.annotation.**
+-dontwarn java.lang.invoke.StringConcatFactory

@@ -10,6 +10,7 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.*
 import com.example.sportapp.LocalWearTexts
+import com.example.sportapp.presentation.components.wearRotaryScroll
 
 @Composable
 fun LanguageSelectionScreen(
@@ -20,7 +21,7 @@ fun LanguageSelectionScreen(
     val listState = rememberScalingLazyListState()
     
     ScalingLazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().wearRotaryScroll(listState),
         state = listState
     ) {
         item { ListHeader { Text(texts.SETTINGS_LANGUAGE_SELECTION_TITLE) } }

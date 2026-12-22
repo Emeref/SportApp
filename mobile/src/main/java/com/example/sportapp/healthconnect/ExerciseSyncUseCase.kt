@@ -66,6 +66,7 @@ class ExerciseSyncUseCase @Inject constructor(
                 try {
                     val aggregates = readSessionAggregates(session)
                     val alreadyImported = activityRepository.existsByHCSessionId(session.metadata.id)
+                    val routeConsentRequired = session.exerciseRouteResult is ExerciseRouteResult.ConsentRequired
                     ExerciseSessionSyncDto(
                         hcSessionId = session.metadata.id,
                         title = session.title ?: "Workout",
@@ -78,7 +79,8 @@ class ExerciseSyncUseCase @Inject constructor(
                         maxHeartRate = aggregates.maxHR,
                         avgSpeedMps = aggregates.avgSpeed,
                         maxSpeedMps = aggregates.maxSpeed,
-                        alreadyImported = alreadyImported
+                        alreadyImported = alreadyImported,
+                        routeConsentRequired = routeConsentRequired
                     )
                 } catch (e: Exception) {
                     null
@@ -111,7 +113,10 @@ class ExerciseSyncUseCase @Inject constructor(
         )
     }
 
-    suspend fun readSessionTimeSeries(hcSessionId: String): SessionTimeSeries {
+    suspend fun readSessionTimeSeries(
+        hcSessionId: String,
+        preConsentedRoute: List<LocationSample>? = null
+    ): SessionTimeSeries {
         return withContext(Dispatchers.IO) {
             val sessionRecord = healthConnectClient.readRecord(ExerciseSessionRecord::class, hcSessionId).record
             val timeFilter = TimeRangeFilter.between(sessionRecord.startTime, sessionRecord.endTime)
@@ -176,38 +181,8 @@ class ExerciseSyncUseCase @Inject constructor(
                 }
             } catch (e: Exception) { emptyList() }
 
-            // Trasa GPS z ExerciseRoute
-            val route = try {
-                val routeLocations = mutableListOf<LocationSample>()
-                try {
-                    val getExerciseRoute = sessionRecord.javaClass.getMethod("getExerciseRoute")
-                    val exerciseRoute = getExerciseRoute.invoke(sessionRecord)
-                    if (exerciseRoute != null) {
-                        val getLocations = exerciseRoute.javaClass.getMethod("getLocations")
-                        val locations = getLocations.invoke(exerciseRoute) as List<*>
-                        for (loc in locations) {
-                            if (loc != null) {
-                                val time = loc.javaClass.getMethod("getTime").invoke(loc) as Instant
-                                val lat = loc.javaClass.getMethod("getLatitude").invoke(loc) as Double
-                                val lon = loc.javaClass.getMethod("getLongitude").invoke(loc) as Double
-                                val alt = try { loc.javaClass.getMethod("getAltitude").invoke(loc) } catch (e: Exception) { null }
-                                val altMeters = alt?.let { 
-                                    it.javaClass.getMethod("getInMeters").invoke(it) as Double
-                                }
-                                val acc = try { loc.javaClass.getMethod("getHorizontalAccuracy").invoke(loc) } catch (e: Exception) { null }
-                                val accMeters = acc?.let {
-                                    it.javaClass.getMethod("getInMeters").invoke(it) as Double
-                                }
-                                routeLocations.add(LocationSample(time, lat, lon, altMeters, accMeters))
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                }
-                routeLocations
-            } catch (e: Exception) {
-                emptyList()
-            }
+            // Trasa GPS z oficjalnego API ExerciseRouteResult (Health Connect 1.1.0+)
+            val route = preConsentedRoute ?: extractRouteLocations(sessionRecord.exerciseRouteResult)
 
             SessionTimeSeries(
                 heartRates = heartRates,
@@ -229,4 +204,27 @@ class ExerciseSyncUseCase @Inject constructor(
         val avgSpeed: Double?,
         val maxSpeed: Double?
     )
+
+    companion object {
+        internal fun extractRouteLocations(routeResult: ExerciseRouteResult): List<LocationSample> {
+            return when (routeResult) {
+                is ExerciseRouteResult.Data -> mapExerciseRoute(routeResult.exerciseRoute)
+                is ExerciseRouteResult.ConsentRequired,
+                is ExerciseRouteResult.NoData -> emptyList()
+                else -> emptyList()
+            }
+        }
+
+        internal fun mapExerciseRoute(exerciseRoute: ExerciseRoute): List<LocationSample> {
+            return exerciseRoute.route.map { loc ->
+                LocationSample(
+                    time = loc.time,
+                    latitude = loc.latitude,
+                    longitude = loc.longitude,
+                    altitude = loc.altitude?.inMeters,
+                    horizontalAccuracy = loc.horizontalAccuracy?.inMeters
+                )
+            }
+        }
+    }
 }

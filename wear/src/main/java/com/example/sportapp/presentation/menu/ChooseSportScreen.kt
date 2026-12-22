@@ -22,6 +22,7 @@ import androidx.wear.compose.material.ListHeader
 import androidx.wear.compose.material.Text
 import com.example.sportapp.LocalWearTexts
 import com.example.sportapp.data.model.getLocalizedActivityName
+import com.example.sportapp.presentation.components.wearRotaryScroll
 
 @Composable
 fun ChooseSportScreen(
@@ -39,7 +40,7 @@ fun ChooseSportScreen(
         }
     } else {
         ScalingLazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().wearRotaryScroll(listState),
             state = listState,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {

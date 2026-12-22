@@ -536,6 +536,20 @@ interface MobileTexts {
     val FILTER_DISTANCE_STEPS: String
     val FILTER_DURATION: String
     val FILTER_RESET: String
+
+    // Live Tracking - remote controls (B6)
+    val LIVE_TRACKING_ACTION_PAUSE: String
+    val LIVE_TRACKING_ACTION_RESUME: String
+    val LIVE_TRACKING_ACTION_STOP: String
+    val LIVE_TRACKING_STOP_CONFIRM_TITLE: String
+    val LIVE_TRACKING_STOP_CONFIRM_DESC: String
+
+    // Permissions & MAP phone-only clarification (Krok 6.1, 6.2)
+    val PERM_LOCATION_DENIED_TITLE: String
+    val PERM_LOCATION_DENIED_DESC: String
+    val PERM_OPEN_SETTINGS: String
+    val PERM_CONTINUE_WITHOUT_MAP: String
+    val DEF_MAP_PHONE_ONLY_NOTE: String
 }
 
 val LocalMobileTexts = staticCompositionLocalOf<MobileTexts> {

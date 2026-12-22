@@ -1,5 +1,6 @@
 package com.example.sportapp.presentation.stats
 
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -44,6 +45,8 @@ import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.R
+import com.example.sportapp.config.AppFeatureFlags
+import com.example.sportapp.config.LocalFeatureFlags
 import com.example.sportapp.data.SessionData
 import com.example.sportapp.data.model.WorkoutLap
 import com.example.sportapp.data.model.HeartRateZoneResult
@@ -74,6 +77,7 @@ fun ActivityDetailScreen(
     onNavigateBack: () -> Unit
 ) {
     val texts = LocalMobileTexts.current
+    val featureFlags = LocalFeatureFlags.current
     val sessionData by viewModel.sessionData.collectAsStateWithLifecycle()
     val laps by viewModel.laps.collectAsStateWithLifecycle()
     val selectedLap by viewModel.selectedLap.collectAsStateWithLifecycle()
@@ -102,8 +106,10 @@ fun ActivityDetailScreen(
     var showMapTypeDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        MapsInitializer.initialize(context)
+    if (featureFlags.isMapsEnabled) {
+        LaunchedEffect(Unit) {
+            MapsInitializer.initialize(context)
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -152,6 +158,7 @@ fun ActivityDetailScreen(
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = mimeType
                     putExtra(Intent.EXTRA_STREAM, state.uri)
+                    clipData = ClipData.newRawUri(null, state.uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 context.startActivity(Intent.createChooser(intent, texts.ACTIVITY_SHARE_TITLE))
@@ -287,7 +294,7 @@ fun ActivityDetailScreen(
         )
     }
 
-    if (isMapFullScreen && sessionData != null) {
+    if (featureFlags.isMapsEnabled && isMapFullScreen && sessionData != null) {
         BackHandler { isMapFullScreen = false }
         FullScreenMap(
             data = sessionData!!,
@@ -301,47 +308,59 @@ fun ActivityDetailScreen(
             onMapTypeClick = { showMapTypeDialog = true }
         )
     } else {
+        val hasAnyExportOption = featureFlags.isHealthConnectEnabled ||
+            featureFlags.isStravaEnabled ||
+            featureFlags.isExportGpxEnabled ||
+            featureFlags.isExportFitEnabled ||
+            featureFlags.isExportSaeEnabled
+
         Scaffold(
             topBar = {
                 TopAppBar(
                     title = { Text(texts.DETAIL_TITLE) },
                     navigationIcon = { IconButton(onClick = onNavigateBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = texts.SETTINGS_CLOSE) } },
                     actions = {
-                        val isFullyExported = hcSessionId != null && isExportedToStrava
-                        if (isFullyExported) {
-                            Surface(
-                                onClick = { showExportDialog = true },
-                                shape = RoundedCornerShape(16.dp),
-                                color = Color.Transparent,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                                modifier = Modifier.padding(end = 8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                        if (hasAnyExportOption) {
+                            val isFullyExported = computeIsFullyExported(
+                                hcSessionId = hcSessionId,
+                                isExportedToStrava = isExportedToStrava,
+                                flags = featureFlags
+                            )
+                            if (isFullyExported) {
+                                Surface(
+                                    onClick = { showExportDialog = true },
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = Color.Transparent,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                                    modifier = Modifier.padding(end = 8.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = Color(0xFF4CAF50)
-                                    )
-                                    AnimatedVisibility(visible = showExportedText) {
-                                        Text(
-                                            text = texts.ACTIVITY_ALREADY_SYNCED,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = Color(0xFF4CAF50),
-                                            modifier = Modifier.padding(start = 4.dp)
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = Color(0xFF4CAF50)
                                         )
+                                        AnimatedVisibility(visible = showExportedText) {
+                                            Text(
+                                                text = texts.ACTIVITY_ALREADY_SYNCED,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = Color(0xFF4CAF50),
+                                                modifier = Modifier.padding(start = 4.dp)
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                        } else {
-                            if (isExporting) {
-                                CircularProgressIndicator(modifier = Modifier.size(24.dp).padding(end = 16.dp), strokeWidth = 2.dp)
                             } else {
-                                IconButton(onClick = { showExportDialog = true }) {
-                                    Icon(Icons.Default.CloudUpload, contentDescription = texts.ACTIVITY_EXPORT)
+                                if (isExporting) {
+                                    CircularProgressIndicator(modifier = Modifier.size(24.dp).padding(end = 16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    IconButton(onClick = { showExportDialog = true }) {
+                                        Icon(Icons.Default.CloudUpload, contentDescription = texts.ACTIVITY_EXPORT)
+                                    }
                                 }
                             }
                         }
@@ -374,10 +393,10 @@ fun ActivityDetailScreen(
                         Spacer(modifier = Modifier.height(16.dp))
                     }
 
-                    items(settings.visibleCharts.filter { it.isEnabled }) { widget ->
+                    items(settings.visibleCharts.filter { it.isEnabled }, key = { it.id }) { widget ->
                         when (widget.id) {
                             "map" -> {
-                                if (data.route.isNotEmpty()) {
+                                if (featureFlags.isMapsEnabled && data.route.isNotEmpty()) {
                                     MapSection(
                                         data = data, 
                                         settings = settings, 
@@ -493,64 +512,147 @@ fun ExportSelectionDialog(
     onExport: (toStrava: Boolean, toHC: Boolean, toGpx: Boolean, toSae: Boolean, toFit: Boolean) -> Unit
 ) {
     val texts = LocalMobileTexts.current
-    var exportStrava by remember { mutableStateOf(!isExportedToStrava) }
-    var exportHC by remember { mutableStateOf(!isExportedToHC) }
+    val featureFlags = LocalFeatureFlags.current
+    var exportStrava by remember(featureFlags.isStravaEnabled, isExportedToStrava) {
+        mutableStateOf(featureFlags.isStravaEnabled && !isExportedToStrava)
+    }
+    var exportHC by remember(featureFlags.isHealthConnectEnabled, isExportedToHC) {
+        mutableStateOf(featureFlags.isHealthConnectEnabled && !isExportedToHC)
+    }
     var exportGpx by remember { mutableStateOf(false) }
     var exportSae by remember { mutableStateOf(false) }
     var exportFit by remember { mutableStateOf(false) }
+
+    val hasCloudOptions = featureFlags.isHealthConnectEnabled || featureFlags.isStravaEnabled
+    val hasFileOptions = featureFlags.isExportGpxEnabled || featureFlags.isExportFitEnabled || featureFlags.isExportSaeEnabled
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(texts.ACTIVITY_EXPORT_DIALOG_TITLE) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(texts.SETTINGS_SYNC, style = MaterialTheme.typography.titleSmall)
-                ExportOptionRow(
-                    label = texts.STR_HEALTH_CONNECT,
-                    isExported = isExportedToHC,
-                    checked = exportHC,
-                    onCheckedChange = { exportHC = it; if (it) { exportGpx = false; exportSae = false; exportFit = false } }
-                )
-                ExportOptionRow(
-                    label = texts.STR_STRAVA,
-                    isExported = isExportedToStrava,
-                    checked = exportStrava,
-                    onCheckedChange = { exportStrava = it; if (it) { exportGpx = false; exportSae = false; exportFit = false } }
-                )
-                
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                Text(texts.ACTIVITY_EXPORT, style = MaterialTheme.typography.titleSmall)
-                
-                ExportOptionRow(
-                    label = "GPX (.gpx)",
-                    isExported = false,
-                    enabled = supportsGpx,
-                    checked = exportGpx,
-                    onCheckedChange = { exportGpx = it; if (it) { exportSae = false; exportFit = false; exportStrava = false; exportHC = false } }
-                )
-                if (!supportsGpx) {
-                    Text(texts.ACTIVITY_EXPORT_INCOMPATIBLE_GPX, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (hasCloudOptions) {
+                    Text(texts.SETTINGS_SYNC, style = MaterialTheme.typography.titleSmall)
+                    if (featureFlags.isHealthConnectEnabled) {
+                        ExportOptionRow(
+                            label = texts.STR_HEALTH_CONNECT,
+                            isExported = isExportedToHC,
+                            checked = exportHC,
+                            onCheckedChange = {
+                                exportHC = it
+                                if (it) {
+                                    exportGpx = false
+                                    exportSae = false
+                                    exportFit = false
+                                }
+                            }
+                        )
+                    }
+                    if (featureFlags.isStravaEnabled) {
+                        ExportOptionRow(
+                            label = texts.STR_STRAVA,
+                            isExported = isExportedToStrava,
+                            checked = exportStrava,
+                            onCheckedChange = {
+                                exportStrava = it
+                                if (it) {
+                                    exportGpx = false
+                                    exportSae = false
+                                    exportFit = false
+                                }
+                            }
+                        )
+                    }
                 }
 
-                ExportOptionRow(
-                    label = "FIT (.fit)",
-                    isExported = false,
-                    checked = exportFit,
-                    onCheckedChange = { exportFit = it; if (it) { exportGpx = false; exportSae = false; exportStrava = false; exportHC = false } }
-                )
-                
-                ExportOptionRow(
-                    label = "SAE (.sae)",
-                    isExported = false,
-                    checked = exportSae,
-                    onCheckedChange = { exportSae = it; if (it) { exportGpx = false; exportFit = false; exportStrava = false; exportHC = false } }
-                )
+                if (hasCloudOptions && hasFileOptions) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                }
+
+                if (hasFileOptions) {
+                    Text(texts.ACTIVITY_EXPORT, style = MaterialTheme.typography.titleSmall)
+
+                    if (featureFlags.isExportGpxEnabled) {
+                        ExportOptionRow(
+                            label = "GPX (.gpx)",
+                            isExported = false,
+                            enabled = supportsGpx,
+                            checked = exportGpx,
+                            onCheckedChange = {
+                                exportGpx = it
+                                if (it) {
+                                    exportSae = false
+                                    exportFit = false
+                                    exportStrava = false
+                                    exportHC = false
+                                }
+                            }
+                        )
+                        if (!supportsGpx) {
+                            Text(
+                                texts.ACTIVITY_EXPORT_INCOMPATIBLE_GPX,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+
+                    if (featureFlags.isExportFitEnabled) {
+                        ExportOptionRow(
+                            label = "FIT (.fit)",
+                            isExported = false,
+                            checked = exportFit,
+                            onCheckedChange = {
+                                exportFit = it
+                                if (it) {
+                                    exportGpx = false
+                                    exportSae = false
+                                    exportStrava = false
+                                    exportHC = false
+                                }
+                            }
+                        )
+                    }
+
+                    if (featureFlags.isExportSaeEnabled) {
+                        ExportOptionRow(
+                            label = "SAE (.sae)",
+                            isExported = false,
+                            checked = exportSae,
+                            onCheckedChange = {
+                                exportSae = it
+                                if (it) {
+                                    exportGpx = false
+                                    exportFit = false
+                                    exportStrava = false
+                                    exportHC = false
+                                }
+                            }
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
+            val canConfirm = (featureFlags.isStravaEnabled && exportStrava && !isExportedToStrava) ||
+                (featureFlags.isHealthConnectEnabled && exportHC && !isExportedToHC) ||
+                (featureFlags.isExportGpxEnabled && exportGpx) ||
+                (featureFlags.isExportSaeEnabled && exportSae) ||
+                (featureFlags.isExportFitEnabled && exportFit)
             Button(
-                onClick = { onExport(exportStrava, exportHC, exportGpx, exportSae, exportFit) },
-                enabled = (exportStrava && !isExportedToStrava) || (exportHC && !isExportedToHC) || exportGpx || exportSae || exportFit
+                onClick = {
+                    onExport(
+                        featureFlags.isStravaEnabled && exportStrava,
+                        featureFlags.isHealthConnectEnabled && exportHC,
+                        featureFlags.isExportGpxEnabled && exportGpx,
+                        featureFlags.isExportSaeEnabled && exportSae,
+                        featureFlags.isExportFitEnabled && exportFit
+                    )
+                },
+                enabled = canConfirm
             ) {
                 Text(texts.ACTIVITY_EXPORT)
             }
@@ -655,6 +757,14 @@ fun MapSection(
         }
     }
 
+    val renderedRoute = remember(data.route) { LttbDownsampler.decimatePolyline(data.route) }
+    val finishFlagBitmap = remember(context) {
+        val raw = BitmapFactory.decodeResource(context.resources, R.drawable.finish_flag)
+        val scaled = Bitmap.createScaledBitmap(raw, 100, 100, true)
+        if (scaled !== raw) raw.recycle()
+        scaled
+    }
+
     Box(modifier = Modifier.fillMaxWidth().height(250.dp).padding(horizontal = 16.dp).clip(RoundedCornerShape(12.dp))) {
         GoogleMap(
             modifier = Modifier.fillMaxSize(),
@@ -671,13 +781,9 @@ fun MapSection(
             onMapClick = { onMapClick() }
         ) {
             val startIcon = remember { BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN) }
-            val finishIcon = remember {
-                val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.finish_flag)
-                val scaled = Bitmap.createScaledBitmap(bitmap, 100, 100, true)
-                BitmapDescriptorFactory.fromBitmap(scaled)
-            }
+            val finishIcon = remember(finishFlagBitmap) { BitmapDescriptorFactory.fromBitmap(finishFlagBitmap) }
 
-            Polyline(points = data.route, color = Color(settings.trackColor), width = 10f)
+            Polyline(points = renderedRoute, color = Color(settings.trackColor), width = 10f)
             
             if (data.route.isNotEmpty()) {
                 Marker(
@@ -806,6 +912,14 @@ fun FullScreenMap(
         }
     }
 
+    val renderedRoute = remember(data.route) { LttbDownsampler.decimatePolyline(data.route) }
+    val finishFlagBitmap = remember(context) {
+        val raw = BitmapFactory.decodeResource(context.resources, R.drawable.finish_flag)
+        val scaled = Bitmap.createScaledBitmap(raw, 100, 100, true)
+        if (scaled !== raw) raw.recycle()
+        scaled
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GoogleMap(
             modifier = Modifier.fillMaxSize(),
@@ -821,13 +935,9 @@ fun FullScreenMap(
             ),
         ) {
             val startIcon = remember { BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN) }
-            val finishIcon = remember {
-                val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.finish_flag)
-                val scaled = Bitmap.createScaledBitmap(bitmap, 100, 100, true)
-                BitmapDescriptorFactory.fromBitmap(scaled)
-            }
+            val finishIcon = remember(finishFlagBitmap) { BitmapDescriptorFactory.fromBitmap(finishFlagBitmap) }
 
-            Polyline(points = data.route, color = Color(settings.trackColor), width = 10f)
+            Polyline(points = renderedRoute, color = Color(settings.trackColor), width = 10f)
 
             if (data.route.isNotEmpty()) {
                 Marker(
@@ -1281,4 +1391,15 @@ private fun getUnitForWidget(id: String, texts: com.example.sportapp.MobileTexts
         "pressure" -> texts.UNIT_HPA
         else -> ""
     }
+}
+
+internal fun computeIsFullyExported(
+    hcSessionId: String?,
+    isExportedToStrava: Boolean,
+    flags: AppFeatureFlags
+): Boolean {
+    if (!flags.isHealthConnectEnabled && !flags.isStravaEnabled) return false
+    val hcOk = !flags.isHealthConnectEnabled || hcSessionId != null
+    val stravaOk = !flags.isStravaEnabled || isExportedToStrava
+    return hcOk && stravaOk
 }

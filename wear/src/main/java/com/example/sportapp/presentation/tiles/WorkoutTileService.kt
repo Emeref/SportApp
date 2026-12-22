@@ -21,10 +21,12 @@ import androidx.wear.protolayout.material.layouts.PrimaryLayout
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import com.example.sportapp.R
-import com.example.sportapp.TextsWearPL
+import com.example.sportapp.WearTexts
 import com.example.sportapp.data.db.WorkoutDefinitionDao
 import com.example.sportapp.data.model.WorkoutDefinition
+import com.example.sportapp.data.model.getLocalizedActivityName
 import com.example.sportapp.presentation.MainActivity
+import com.example.sportapp.presentation.settings.SettingsManager
 import com.google.android.horologist.annotations.ExperimentalHorologistApi
 import com.google.android.horologist.tiles.SuspendingTileService
 import dagger.hilt.EntryPoint
@@ -40,6 +42,7 @@ class WorkoutTileService : SuspendingTileService() {
     @InstallIn(SingletonComponent::class)
     interface TileServiceEntryPoint {
         fun workoutDefinitionDao(): WorkoutDefinitionDao
+        fun settingsManager(): SettingsManager
     }
 
     override suspend fun tileRequest(requestParams: RequestBuilders.TileRequest): TileBuilders.Tile {
@@ -48,6 +51,7 @@ class WorkoutTileService : SuspendingTileService() {
             TileServiceEntryPoint::class.java
         )
         val dao = entryPoint.workoutDefinitionDao()
+        val texts = entryPoint.settingsManager().settingsFlow.first().language.texts
         val allDefinitions = dao.getAllDefinitions().first()
         val definitions = allDefinitions.take(6)
 
@@ -68,7 +72,7 @@ class WorkoutTileService : SuspendingTileService() {
             .setResourcesVersion(resourcesVersion)
             .setTileTimeline(
                 TimelineBuilders.Timeline.fromLayoutElement(
-                    createLayout(requestParams.deviceConfiguration, definitions, selectedWorkout)
+                    createLayout(requestParams.deviceConfiguration, definitions, selectedWorkout, texts)
                 )
             )
             .build()
@@ -133,12 +137,13 @@ class WorkoutTileService : SuspendingTileService() {
     private fun createLayout(
         deviceParameters: DeviceParameters,
         definitions: List<WorkoutDefinition>,
-        selectedWorkout: WorkoutDefinition?
+        selectedWorkout: WorkoutDefinition?,
+        texts: WearTexts
     ): LayoutElement {
         val colors = Colors.DEFAULT
         
         val content: LayoutElement = if (definitions.isEmpty()) {
-            Text.Builder(this, TextsWearPL.CHOOSE_SPORT_NO_DEFINITIONS)
+            Text.Builder(this, texts.CHOOSE_SPORT_NO_DEFINITIONS)
                 .setTypography(Typography.TYPOGRAPHY_BODY1)
                 .setColor(argb(colors.onSurface))
                 .build()
@@ -169,7 +174,7 @@ class WorkoutTileService : SuspendingTileService() {
 
         val headerColumn = LayoutElementBuilders.Column.Builder()
             .addContent(
-                Text.Builder(this, TextsWearPL.CHOOSE_SPORT_TITLE)
+                Text.Builder(this, texts.CHOOSE_SPORT_TITLE)
                     .setTypography(Typography.TYPOGRAPHY_CAPTION1)
                     .setColor(argb(0x80FFFFFF.toInt()))
                     .build()
@@ -177,7 +182,7 @@ class WorkoutTileService : SuspendingTileService() {
 
         if (selectedWorkout != null) {
             headerColumn.addContent(
-                Text.Builder(this, selectedWorkout.name)
+                Text.Builder(this, getLocalizedActivityName(selectedWorkout.name, texts))
                     .setTypography(Typography.TYPOGRAPHY_CAPTION2)
                     .setColor(argb(colors.primary))
                     .build()
@@ -191,7 +196,7 @@ class WorkoutTileService : SuspendingTileService() {
             .setPrimaryLabelTextContent(headerColumn.build())
             .setContent(content)
             .setPrimaryChipContent(
-                CompactChip.Builder(this, TextsWearPL.WORKOUT_READY_START, startClickable, deviceParameters)
+                CompactChip.Builder(this, texts.WORKOUT_READY_START, startClickable, deviceParameters)
                     .setChipColors(ChipColors.primaryChipColors(colors))
                     .build()
             )

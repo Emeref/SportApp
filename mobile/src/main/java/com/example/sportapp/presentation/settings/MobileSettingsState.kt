@@ -1,5 +1,6 @@
 package com.example.sportapp.presentation.settings
 
+import androidx.annotation.Keep
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.example.sportapp.MobileTexts
 import com.example.sportapp.TextsMobileEN
@@ -12,18 +13,22 @@ import com.example.sportapp.TextsMobilePT
 import com.example.sportapp.healthconnect.ConflictResolutionPolicy
 import java.util.Locale
 
+@Keep
 enum class ReportingPeriod {
     TODAY, WEEK, MONTH, YEAR, CUSTOM
 }
 
+@Keep
 enum class ThemeMode {
     SYSTEM, LIGHT, DARK
 }
 
+@Keep
 enum class AppMapType {
     NORMAL, SATELLITE, HYBRID, TERRAIN
 }
 
+@Keep
 enum class ExportFormat {
     GPX, FIT
 }
@@ -42,6 +47,7 @@ val LocalAppLanguage = staticCompositionLocalOf<AppLanguage> {
     error("No AppLanguage provided")
 }
 
+@Keep
 data class WidgetItem(
     val id: String,
     val label: String,
@@ -81,5 +87,6 @@ data class MobileSettingsState(
     val defaultExportFormat: ExportFormat = ExportFormat.GPX,
     val hcPermissionsDeniedCount: Int = 0,
     val conflictResolutionPolicy: ConflictResolutionPolicy = ConflictResolutionPolicy.NEWER_WINS,
-    val activeIconTier: Int = 0
+    val activeIconTier: Int = 0,
+    val testBillingUnlocked: Boolean = false
 )

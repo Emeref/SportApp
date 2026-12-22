@@ -3,6 +3,7 @@ package com.example.sportapp.data.export
 import com.example.sportapp.data.db.WorkoutEntity
 import com.example.sportapp.data.db.WorkoutPointEntity
 import com.example.sportapp.data.model.WorkoutLap
+import com.example.sportapp.presentation.settings.HealthData
 import com.garmin.fit.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -152,5 +153,59 @@ class FitExporterTest {
         mesgBroadcaster.run(bais)
 
         assertEquals(1, lapCount)
+    }
+
+    @Test
+    fun `FitExporter encodes real user HealthData profile and point time offsets instead of hardcoded defaults`() {
+        val customHealthData = HealthData(
+            gender = com.example.sportapp.presentation.settings.Gender.FEMALE,
+            age = 42,
+            weight = 61.5,
+            height = 168.0,
+            restingHR = 52,
+            maxHR = 178
+        )
+        val exporter = FitExporter(customHealthData)
+        val startTimeMillis = 1_701_500_000_000L // exact second boundary
+        val workout = WorkoutEntity(
+            id = 5L,
+            activityName = "Cycling",
+            startTime = startTimeMillis,
+            durationFormatted = "00:00:35",
+            durationSeconds = 35L,
+            distanceGps = 250.0
+        )
+        val points = listOf(
+            WorkoutPointEntity(id = 1, workoutId = 5, time = "00:00:00", latitude = 52.0, longitude = 21.0, bpm = 120, steps = null, stepsMin = null, distanceSteps = null, distanceGps = 0, speedGps = 25.0, speedSteps = null, altitude = 100.0, totalAscent = 0.0, totalDescent = 0.0, calorieMin = 8.0, calorieSum = 0.0),
+            WorkoutPointEntity(id = 2, workoutId = 5, time = "00:00:10", latitude = 52.001, longitude = 21.0, bpm = 130, steps = null, stepsMin = null, distanceSteps = null, distanceGps = 70, speedGps = 25.2, speedSteps = null, altitude = 101.0, totalAscent = 1.0, totalDescent = 0.0, calorieMin = 9.0, calorieSum = 1.5),
+            WorkoutPointEntity(id = 3, workoutId = 5, time = "00:00:35", latitude = 52.003, longitude = 21.0, bpm = 140, steps = null, stepsMin = null, distanceSteps = null, distanceGps = 250, speedGps = 25.7, speedSteps = null, altitude = 103.0, totalAscent = 3.0, totalDescent = 0.0, calorieMin = 10.0, calorieSum = 5.6)
+        )
+
+        val fitBytes = exporter.generateExport(workout, points, emptyList())
+        val decode = Decode()
+        val broadcaster = MesgBroadcaster(decode)
+
+        var decodedProfile: UserProfileMesg? = null
+        val recordTimestampsSec = mutableListOf<Long>()
+
+        broadcaster.addListener(UserProfileMesgListener { mesg ->
+            decodedProfile = mesg
+        })
+        broadcaster.addListener(RecordMesgListener { mesg ->
+            recordTimestampsSec.add(mesg.timestamp.timestamp)
+        })
+
+        broadcaster.run(ByteArrayInputStream(fitBytes))
+
+        assertNotNull(decodedProfile)
+        assertEquals(Gender.FEMALE, decodedProfile?.gender)
+        assertEquals(42.toShort(), decodedProfile?.age)
+        assertEquals(61.5f, decodedProfile?.weight ?: 0f, 0.05f)
+        assertEquals(1.68f, decodedProfile?.height ?: 0f, 0.01f)
+        assertEquals(52.toShort(), decodedProfile?.restingHeartRate)
+
+        assertEquals(3, recordTimestampsSec.size)
+        assertEquals(10L, recordTimestampsSec[1] - recordTimestampsSec[0])
+        assertEquals(35L, recordTimestampsSec[2] - recordTimestampsSec[0])
     }
 }

@@ -61,6 +61,10 @@ class HealthConnectManager @Inject constructor(
         HealthPermission.getReadPermission(StepsRecord::class)
     )
 
+    companion object {
+        const val PERMISSION_READ_EXERCISE_ROUTES = "android.permission.health.READ_EXERCISE_ROUTES"
+    }
+
     // Zaktualizowana lista uprawnień do zapisu - musi być identyczna z tym co wysyłamy w ExerciseExportUseCase
     val writePermissions = setOf(
         HealthPermission.getWritePermission(ExerciseSessionRecord::class),

@@ -20,6 +20,7 @@
     <uses-permission android:name="android.permission.health.READ_HEART_RATE"/>
     <uses-permission android:name="android.permission.health.READ_VO2_MAX"/>
     <uses-permission android:name="android.permission.health.READ_EXERCISE"/>
+    <uses-permission android:name="android.permission.health.READ_EXERCISE_ROUTES"/>
     <uses-permission android:name="android.permission.health.READ_DISTANCE"/>
     <uses-permission android:name="android.permission.health.READ_STEPS"/>
     <uses-permission android:name="android.permission.health.READ_SPEED"/>
@@ -69,14 +70,20 @@
             android:name=".MainActivity"
             android:exported="true"
             android:enabled="true"
-            android:launchMode="singleTop">
-            <intent-filter android:autoVerify="true">
+            android:launchMode="singleTop" />
+
+        <activity-alias
+            android:name=".StravaCallbackAlias"
+            android:enabled="${ENABLE_STRAVA_DEEPLINK}"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="sportapp" android:host="strava" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <activity-alias
             android:name=".DefaultAlias"
@@ -178,6 +185,7 @@
 
         <activity
             android:name=".healthconnect.PermissionsRationaleActivity"
+            android:enabled="${ENABLE_HEALTH_CONNECT}"
             android:exported="true">
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
@@ -189,6 +197,7 @@
 
         <activity-alias
             android:name="androidx.health.PermissionUsageActivity"
+            android:enabled="${ENABLE_HEALTH_CONNECT}"
             android:exported="true"
             android:targetActivity=".healthconnect.PermissionsRationaleActivity"
             android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
@@ -216,7 +225,7 @@
 
         <service
             android:name=".presentation.livetracking.LiveTrackingService"
-            android:enabled="true"
+            android:enabled="${ENABLE_LIVE_TRACKING}"
             android:exported="false"
             android:foregroundServiceType="location" />
 
@@ -237,7 +246,7 @@
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data
-                android:name="android.support.FILE_PATHS"
+                android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
     </application>

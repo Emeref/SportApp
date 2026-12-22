@@ -79,7 +79,10 @@ class WorkoutDefinitionViewModel @Inject constructor(
                 val currentMaxOrder = definitions.value.maxOfOrNull { it.sortOrder } ?: -1
                 dao.insertDefinition(definition.copy(sortOrder = currentMaxOrder + 1))
             } else {
-                dao.updateDefinition(definition)
+                val oldName = dao.updateDefinitionAndRenameHistory(definition)
+                if (oldName != null) {
+                    detailSettingsManager.migrateSettingsOnRename(oldName, definition.name)
+                }
             }
         }
     }

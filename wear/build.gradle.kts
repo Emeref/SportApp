@@ -16,23 +16,45 @@ android {
         applicationId = "com.example.sportapp"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        val baseVersionCode = (project.findProperty("APP_BASE_VERSION_CODE") as? String)?.toIntOrNull() ?: 1
+        require(baseVersionCode in 1..9_999) { "APP_BASE_VERSION_CODE must be in 1..9999 to prevent versionCode collision with :mobile" }
+        val appVersionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "1.0.0"
+        versionCode = 20_000 + baseVersionCode
+        versionName = appVersionName
+
+        val featureProperties = Properties()
+        val featurePropertiesFile = rootProject.file("feature-flags.properties")
+        if (featurePropertiesFile.exists()) {
+            featurePropertiesFile.inputStream().use { featureProperties.load(it) }
+        }
         val localProperties = Properties()
         val localPropertiesFile = rootProject.file("local.properties")
         if (localPropertiesFile.exists()) {
-            localProperties.load(localPropertiesFile.inputStream())
+            localPropertiesFile.inputStream().use { localProperties.load(it) }
+        }
+        fun featureFlag(key: String, defaultValue: Boolean): Boolean {
+            val raw = localProperties.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: featureProperties.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+            return raw?.toBooleanStrictOrNull() ?: defaultValue
         }
 
-        // Definiowanie zmiennej dla Manifestu
-        manifestPlaceholders["MAPS_API_KEY"] = localProperties.getProperty("MAPS_API_KEY") ?: ""
+        val isSupportBillingEnabled = featureFlag("feature.support_billing.enabled", true)
+        val isLiveTrackingEnabled = featureFlag("feature.live_tracking.enabled", true)
+        val isWearTilesComplicationsEnabled = featureFlag("feature.wear_tiles_complications.enabled", true)
+
+        manifestPlaceholders["ENABLE_WEAR_TILES_COMPLICATIONS"] = isWearTilesComplicationsEnabled.toString()
+
+        buildConfigField("boolean", "FEATURE_SUPPORT_BILLING_ENABLED", isSupportBillingEnabled.toString())
+        buildConfigField("boolean", "FEATURE_LIVE_TRACKING_ENABLED", isLiveTrackingEnabled.toString())
+        buildConfigField("boolean", "FEATURE_WEAR_TILES_COMPLICATIONS_ENABLED", isWearTilesComplicationsEnabled.toString())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -48,6 +70,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests {
@@ -93,10 +116,8 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.androidx.hilt.navigation.compose)
 
-    // Maps & Location
-    implementation(libs.play.services.maps)
+    // Location (GPS tracking on Wear; map rendering is mobile-only)
     implementation(libs.play.services.location)
-    implementation(libs.maps.compose)
 
     // Room
     implementation(libs.room.runtime)
@@ -104,7 +125,7 @@ dependencies {
     ksp(libs.room.compiler)
 
     testImplementation(libs.junit)
-    testImplementation("org.robolectric:robolectric:4.11.1")
+    testImplementation(libs.robolectric)
     testImplementation("androidx.test:core:1.5.0")
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockk)

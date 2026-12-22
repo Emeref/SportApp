@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.example.sportapp.config.FeatureFlagProvider
 import com.example.sportapp.data.db.SyncMetadataDao
 import com.example.sportapp.data.db.SyncMetadataEntity
 import com.example.sportapp.data.db.WorkoutDao
@@ -19,7 +20,6 @@ import kotlinx.coroutines.flow.first
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.File
 
 @HiltWorker
 class StravaSyncWorker @AssistedInject constructor(
@@ -29,10 +29,15 @@ class StravaSyncWorker @AssistedInject constructor(
     private val syncMetadataDao: SyncMetadataDao,
     private val stravaUploadApi: StravaUploadApi,
     private val stravaStorage: StravaStorage,
-    private val settingsManager: MobileSettingsManager
+    private val settingsManager: MobileSettingsManager,
+    private val featureFlagProvider: FeatureFlagProvider
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        if (!featureFlagProvider.isStravaEnabled) {
+            Log.d("StravaSyncWorker", "Strava feature flag is disabled; skipping sync work")
+            return Result.success()
+        }
         val workoutId = inputData.getLong(EXTRA_WORKOUT_ID, -1L)
         if (workoutId == -1L) return Result.failure()
 
@@ -45,20 +50,18 @@ class StravaSyncWorker @AssistedInject constructor(
             val laps = workoutDao.getLapsForWorkout(workoutId)
             
             val settings = settingsManager.settingsFlow.first()
-            val exporter = if (settings.defaultExportFormat == ExportFormat.FIT) {
-                FitExporter()
+            val exporter = if (settings.defaultExportFormat == ExportFormat.FIT && featureFlagProvider.isExportFitEnabled) {
+                FitExporter(settings.healthData)
             } else {
                 GpxExporter()
             }
             
             val exportData = exporter.generateExport(workout, points, laps)
             val extension = exporter.getExtension()
-            
-            val tempFile = File(context.cacheDir, "workout_${workoutId}.$extension")
-            tempFile.writeBytes(exportData)
+            val uploadFileName = "workout_${workoutId}.$extension"
 
             val requestFile = exportData.toRequestBody(exporter.getMimeType().toMediaTypeOrNull())
-            val body = MultipartBody.Part.createFormData("file", tempFile.name, requestFile)
+            val body = MultipartBody.Part.createFormData("file", uploadFileName, requestFile)
             val dataType = exporter.getExtension().toRequestBody("text/plain".toMediaTypeOrNull())
             val activityType = mapToBaseStravaType(workout.baseType).toRequestBody("text/plain".toMediaTypeOrNull())
             val name = workout.activityName.toRequestBody("text/plain".toMediaTypeOrNull())
@@ -91,8 +94,7 @@ class StravaSyncWorker @AssistedInject constructor(
                 )
                 syncMetadataDao.insert(metadata)
                 workoutDao.updateStravaExportStatus(workoutId, true)
-                
-                tempFile.delete()
+
                 return Result.success()
             } else {
                 val errorMsg = response.errorBody()?.string() ?: "Unknown error"

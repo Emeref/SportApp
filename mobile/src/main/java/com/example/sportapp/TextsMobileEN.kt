@@ -625,4 +625,18 @@ object TextsMobileEN : MobileTexts {
     override val FILTER_DISTANCE_STEPS = "Distance (steps)"
     override val FILTER_DURATION = "Duration"
     override val FILTER_RESET = "Reset"
+
+    // Live Tracking - remote controls (B6)
+    override val LIVE_TRACKING_ACTION_PAUSE = "Pause"
+    override val LIVE_TRACKING_ACTION_RESUME = "Resume"
+    override val LIVE_TRACKING_ACTION_STOP = "Stop workout"
+    override val LIVE_TRACKING_STOP_CONFIRM_TITLE = "Stop workout?"
+    override val LIVE_TRACKING_STOP_CONFIRM_DESC = "The workout will be stopped and saved on the watch."
+
+    // Permissions & MAP phone-only clarification (Krok 6.1, 6.2)
+    override val PERM_LOCATION_DENIED_TITLE = "Location permission denied"
+    override val PERM_LOCATION_DENIED_DESC = "Enable location permission in app settings to show the live map and record the GPS route from your phone."
+    override val PERM_OPEN_SETTINGS = "Open settings"
+    override val PERM_CONTINUE_WITHOUT_MAP = "Continue without map"
+    override val DEF_MAP_PHONE_ONLY_NOTE = "GPS track recording and phone map preview only (never shown on watch)."
 }

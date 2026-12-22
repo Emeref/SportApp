@@ -38,6 +38,11 @@ interface IWorkoutRepository {
         customDays: Int = 7
     ): Map<String, Any>
 
+    fun getStatsForPeriodFlow(
+        period: ReportingPeriod,
+        customDays: Int = 7
+    ): Flow<Map<String, Any>>
+
     fun formatDistance(meters: Double): String
     
     suspend fun getActivityItems(): List<ActivityItem>
@@ -71,4 +76,9 @@ interface IWorkoutRepository {
 
     suspend fun updateHCSessionId(activityId: Long, hcSessionId: String)
     suspend fun isExportedToHC(activityId: Long): Boolean
+    suspend fun insertWorkoutWithPointsAndLaps(
+        workout: WorkoutEntity,
+        points: List<WorkoutPointEntity>,
+        laps: List<WorkoutLap>
+    ): Long
 }

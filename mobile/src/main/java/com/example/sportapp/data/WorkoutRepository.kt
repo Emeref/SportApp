@@ -20,9 +20,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.*
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -31,7 +32,8 @@ import javax.inject.Singleton
 class WorkoutRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val workoutDao: WorkoutDao,
-    private val workoutDefinitionDao: WorkoutDefinitionDao
+    private val workoutDefinitionDao: WorkoutDefinitionDao,
+    private val lapManager: LapManager = LapManager()
 ) : IWorkoutRepository {
 
     override suspend fun insertWorkout(workout: WorkoutEntity): Long = withContext(Dispatchers.IO) {
@@ -51,21 +53,22 @@ class WorkoutRepository @Inject constructor(
     override suspend fun deleteWorkout(workout: WorkoutEntity) = withContext(Dispatchers.IO) {
         val workoutId = workout.id
         val startTime = workout.startTime
-        
+        val activityName = workout.activityName
+
         // Usuwamy wszystko w jednej transakcji, aby uniknąć niespójności
         workoutDao.deleteWorkoutWithAllData(workout)
-        
-        // Synchronizacja usuwania z zegarkiem
-        syncDeletionWithWatch(workoutId, startTime)
+
+        // Synchronizacja usuwania z zegarkiem po kluczu naturalnym (startTime, activityName)
+        syncDeletionWithWatch(workoutId, startTime, activityName)
     }
 
-    private suspend fun syncDeletionWithWatch(workoutId: Long, startTime: Long) {
+    private suspend fun syncDeletionWithWatch(workoutId: Long, startTime: Long, activityName: String) {
         try {
-            val nodes = Wearable.getNodeClient(context).connectedNodes.await()
-            Log.d("WorkoutRepository", "Syncing deletion of ID: $workoutId, StartTime: $startTime to ${nodes.size} nodes")
-            
-            val payload = "$workoutId:$startTime".toByteArray(Charsets.UTF_8)
-            
+            val nodes = WearNodeResolver.resolveReachableWatchNodes(context)
+            Log.d("WorkoutRepository", "Syncing deletion of '$activityName' (StartTime: $startTime) to ${nodes.size} nodes")
+
+            val payload = "$workoutId|$startTime|$activityName".toByteArray(Charsets.UTF_8)
+
             nodes.forEach { node ->
                 val requestId = Wearable.getMessageClient(context).sendMessage(node.id, "/delete_workout", payload).await()
                 Log.d("WorkoutRepository", "Sent delete message to ${node.displayName} (Request ID: $requestId)")
@@ -76,11 +79,12 @@ class WorkoutRepository @Inject constructor(
             val request = PutDataMapRequest.create("/deleted_workouts/$workoutId").apply {
                 dataMap.putLong("workoutId", workoutId)
                 dataMap.putLong("startTime", startTime)
+                dataMap.putString("activityName", activityName)
                 dataMap.putLong("timestamp", System.currentTimeMillis())
             }.asPutDataRequest().setUrgent()
-            
+
             dataClient.putDataItem(request).await()
-            
+
             Log.d("WorkoutRepository", "Synced deletion entry in DataLayer for workout $workoutId")
         } catch (e: Exception) {
             Log.e("WorkoutRepository", "Failed to sync deletion with watch", e)
@@ -110,23 +114,18 @@ class WorkoutRepository @Inject constructor(
     override suspend fun trimWorkout(workout: WorkoutEntity, startPointId: Long, endPointId: Long) = withContext(Dispatchers.IO) {
         val allPoints = workoutDao.getPointsForWorkout(workout.id)
         val points = allPoints.filter { it.id in startPointId..endPointId }
-        
+
         if (points.isEmpty()) return@withContext
 
         val firstPoint = points.first()
         val lastPoint = points.last()
 
-        val totalSteps = (lastPoint.steps ?: 0) - (firstPoint.steps ?: 0)
-        val distanceSteps = (lastPoint.distanceSteps ?: 0).toDouble() - (firstPoint.distanceSteps ?: 0).toDouble()
-        val distanceGps = (lastPoint.distanceGps ?: 0).toDouble() - (firstPoint.distanceGps ?: 0).toDouble()
-        val avgBpm = points.mapNotNull { it.bpm }.average()
-        val maxBpm = points.mapNotNull { it.bpm }.maxOrNull()
-        val totalCalories = (lastPoint.calorieSum ?: 0.0) - (firstPoint.calorieSum ?: 0.0)
-        val maxCalorieMin = points.mapNotNull { it.calorieMin }.maxOrNull()
-        val totalAscent = points.mapNotNull { it.totalAscent ?: 0.0 }.let { if (it.isEmpty()) 0.0 else it.last() - it.first() }
-        val totalDescent = points.mapNotNull { it.totalDescent ?: 0.0 }.let { if (it.isEmpty()) 0.0 else it.last() - it.first() }
-        
-        val durationSeconds = points.size.toLong()
+        val hasSteps = points.any { it.steps != null }
+        val hasDistSteps = points.any { it.distanceSteps != null }
+        val hasDistGps = points.any { it.distanceGps != null }
+        val hasCalories = points.any { it.calorieSum != null }
+        val hasAscent = points.any { it.totalAscent != null }
+        val hasDescent = points.any { it.totalDescent != null }
 
         val baseSteps = firstPoint.steps ?: 0
         val baseDistSteps = firstPoint.distanceSteps ?: 0
@@ -141,37 +140,134 @@ class WorkoutRepository @Inject constructor(
             val m = (seconds % 3600) / 60
             val s = seconds % 60
             val newTime = String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
-            
+
             point.copy(
                 time = newTime,
-                steps = (point.steps ?: 0) - baseSteps,
-                distanceSteps = (point.distanceSteps ?: 0) - baseDistSteps,
-                distanceGps = (point.distanceGps ?: 0) - baseDistGps,
-                totalAscent = (point.totalAscent ?: 0.0) - baseAscent,
-                totalDescent = (point.totalDescent ?: 0.0) - baseDescent,
-                calorieSum = (point.calorieSum ?: 0.0) - baseCalorieSum
+                steps = point.steps?.let { (it - baseSteps).coerceAtLeast(0) },
+                distanceSteps = point.distanceSteps?.let { (it - baseDistSteps).coerceAtLeast(0) },
+                distanceGps = point.distanceGps?.let { (it - baseDistGps).coerceAtLeast(0) },
+                totalAscent = point.totalAscent?.let { (it - baseAscent).coerceAtLeast(0.0) },
+                totalDescent = point.totalDescent?.let { (it - baseDescent).coerceAtLeast(0.0) },
+                calorieSum = point.calorieSum?.let { (it - baseCalorieSum).coerceAtLeast(0.0) }
             )
         }
 
+        val durationSeconds = updatedPoints.size.toLong()
+        val durationHours = durationSeconds / 3600.0
+
+        val trimmedSteps: Int? = if (hasSteps) {
+            ((lastPoint.steps ?: baseSteps) - baseSteps).coerceAtLeast(0)
+        } else null
+
+        val trimmedDistanceSteps: Double? = if (hasDistSteps) {
+            ((lastPoint.distanceSteps ?: baseDistSteps) - baseDistSteps).toDouble().coerceAtLeast(0.0)
+        } else null
+
+        val trimmedDistanceGps: Double? = if (hasDistGps) {
+            ((lastPoint.distanceGps ?: baseDistGps) - baseDistGps).toDouble().coerceAtLeast(0.0)
+        } else null
+
+        val trimmedCalories: Double? = if (hasCalories) {
+            ((lastPoint.calorieSum ?: baseCalorieSum) - baseCalorieSum).coerceAtLeast(0.0)
+        } else workout.totalCalories
+
+        val trimmedAscent: Double? = if (hasAscent) {
+            kotlin.math.abs((lastPoint.totalAscent ?: baseAscent) - baseAscent)
+        } else workout.totalAscent
+
+        val trimmedDescent: Double? = if (hasDescent) {
+            kotlin.math.abs((lastPoint.totalDescent ?: baseDescent) - baseDescent)
+        } else workout.totalDescent
+
+        val avgBpm = updatedPoints.mapNotNull { it.bpm }.average().takeIf { !it.isNaN() }
+        val maxBpm = updatedPoints.mapNotNull { it.bpm }.maxOrNull()
+        val maxCalorieMin = updatedPoints.mapNotNull { it.calorieMin }.maxOrNull()
+
+        val avgSpeedGps = trimmedDistanceGps?.let {
+            if (durationHours > 0.0) (it / 1000.0) / durationHours else 0.0
+        }
+        val avgSpeedSteps = trimmedDistanceSteps?.let {
+            if (durationHours > 0.0) (it / 1000.0) / durationHours else 0.0
+        }
+        val avgPace = if (trimmedDistanceGps != null && trimmedDistanceGps > 500.0 && durationSeconds > 0L) {
+            (durationSeconds / 60.0) / (trimmedDistanceGps / 1000.0)
+        } else if (workout.avgPace != null) {
+            0.0
+        } else null
+
+        val maxSpeed = updatedPoints.mapNotNull { pt ->
+            val g = pt.speedGps ?: -1.0
+            val st = pt.speedSteps ?: -1.0
+            maxOf(g, st).takeIf { it >= 0.0 }
+        }.maxOrNull()
+
+        val maxAltitude = updatedPoints.mapNotNull { it.altitude }.maxOrNull()
+        val minAltitude = updatedPoints.mapNotNull { it.altitude }.minOrNull()
+
+        val cadences = updatedPoints.mapNotNull { it.stepsMin }
+        val avgCadence = if (cadences.isNotEmpty()) cadences.average() else null
+        val maxCadence = cadences.maxOrNull()
+
+        val officialDistanceMeters = when {
+            trimmedDistanceGps != null && trimmedDistanceGps > 0.0 -> trimmedDistanceGps
+            trimmedDistanceSteps != null -> trimmedDistanceSteps
+            else -> 0.0
+        }
+        val avgStepLength = if (trimmedSteps != null && trimmedSteps > 0) {
+            officialDistanceMeters / trimmedSteps
+        } else if (workout.avgStepLength != null) {
+            0.0
+        } else null
+
+        val maxPressure = updatedPoints.mapNotNull { it.pressure }.maxOrNull()
+        val minPressure = updatedPoints.mapNotNull { it.pressure }.minOrNull()
+        val bestPace1km = computeBestPace1km(updatedPoints)
+
         val originalStartIndex = allPoints.indexOfFirst { it.id == startPointId }.coerceAtLeast(0)
-        val newStartTime = workout.startTime + (originalStartIndex * 1000L) 
-        
+        val newStartTime = workout.startTime + (originalStartIndex * 1000L)
+
+        val effectiveAutoLapDist = workout.autoLapDistance
+            ?: runCatching {
+                workoutDefinitionDao.getAllDefinitionsOnce()
+                    .find { it.name == workout.activityName }
+                    ?.autoLapDistance
+            }.getOrNull()
+
         val updatedWorkout = workout.copy(
             startTime = newStartTime,
-            steps = totalSteps.coerceAtLeast(0),
-            distanceSteps = distanceSteps.coerceAtLeast(0.0),
-            distanceGps = distanceGps.coerceAtLeast(0.0),
-            avgBpm = if (avgBpm.isNaN()) null else avgBpm,
+            steps = trimmedSteps,
+            distanceSteps = trimmedDistanceSteps,
+            distanceGps = trimmedDistanceGps,
+            avgSpeedSteps = avgSpeedSteps,
+            avgSpeedGps = avgSpeedGps,
+            avgPace = avgPace,
+            maxSpeed = maxSpeed,
+            maxAltitude = maxAltitude,
+            minAltitude = minAltitude,
+            avgStepLength = avgStepLength,
+            avgCadence = avgCadence,
+            maxCadence = maxCadence,
+            maxPressure = maxPressure,
+            minPressure = minPressure,
+            bestPace1km = bestPace1km,
+            autoLapDistance = effectiveAutoLapDist,
+            avgBpm = avgBpm,
             maxBpm = maxBpm,
-            totalCalories = totalCalories.coerceAtLeast(0.0),
+            totalCalories = trimmedCalories,
             maxCalorieMin = maxCalorieMin,
-            totalAscent = Math.abs(totalAscent),
-            totalDescent = Math.abs(totalDescent),
+            totalAscent = trimmedAscent,
+            totalDescent = trimmedDescent,
             durationSeconds = durationSeconds,
             durationFormatted = formatDuration(durationSeconds)
         )
 
-        workoutDao.trimWorkout(updatedWorkout, startPointId, endPointId, updatedPoints)
+        val updatedLaps = if (effectiveAutoLapDist != null && effectiveAutoLapDist > 0.0) {
+            lapManager.processLaps(workout.id, updatedPoints, effectiveAutoLapDist)
+        } else {
+            emptyList()
+        }
+
+        workoutDao.trimWorkoutWithLaps(updatedWorkout, startPointId, endPointId, updatedPoints, updatedLaps)
     }
 
     private fun formatDuration(seconds: Long): String {
@@ -205,21 +301,59 @@ class WorkoutRepository @Inject constructor(
         period: ReportingPeriod,
         customDays: Int
     ): Map<String, Any> = withContext(Dispatchers.IO) {
+        val since = resolvePeriodStartMillis(period, customDays)
+        mapPeriodAggregateToStatsMap(workoutDao.getPeriodStatsAggregate(since))
+    }
+
+    override fun getStatsForPeriodFlow(
+        period: ReportingPeriod,
+        customDays: Int
+    ): Flow<Map<String, Any>> {
+        val since = resolvePeriodStartMillis(period, customDays)
+        return workoutDao.getPeriodStatsAggregateFlow(since).map(::mapPeriodAggregateToStatsMap)
+    }
+
+    private fun resolvePeriodStartMillis(period: ReportingPeriod, customDays: Int): Long {
         val calendar = Calendar.getInstance()
         when (period) {
             ReportingPeriod.TODAY -> {
                 calendar.set(Calendar.HOUR_OF_DAY, 0)
                 calendar.set(Calendar.MINUTE, 0)
                 calendar.set(Calendar.SECOND, 0)
+                calendar.set(Calendar.MILLISECOND, 0)
             }
             ReportingPeriod.WEEK -> calendar.add(Calendar.DAY_OF_YEAR, -7)
             ReportingPeriod.MONTH -> calendar.add(Calendar.MONTH, -1)
             ReportingPeriod.YEAR -> calendar.add(Calendar.YEAR, -1)
             ReportingPeriod.CUSTOM -> calendar.add(Calendar.DAY_OF_YEAR, -customDays)
         }
-        val since = calendar.timeInMillis
-        val workouts = workoutDao.getWorkoutsSince(since)
-        calculateStats(workouts, null, null, null)
+        return calendar.timeInMillis
+    }
+
+    private fun mapPeriodAggregateToStatsMap(agg: com.example.sportapp.data.db.PeriodStatsAggregate): Map<String, Any> {
+        return mapOf(
+            "count" to agg.count,
+            "totalWorkouts" to agg.count,
+            "totalDuration" to agg.totalDuration,
+            "totalDistance" to (agg.totalDistanceGps + agg.totalDistanceSteps),
+            "distanceGpsM" to agg.totalDistanceGps,
+            "distanceStepsM" to agg.totalDistanceSteps,
+            "calories" to agg.totalCalories,
+            "totalCalories" to agg.totalCalories,
+            "steps" to agg.totalSteps,
+            "ascent" to agg.totalAscent,
+            "descent" to agg.totalDescent,
+            "avgBpm" to agg.avgBpm,
+            "avg_cadence" to agg.avgCadence,
+            "max_speed" to agg.maxSpeed,
+            "max_altitude" to agg.maxAltitude,
+            "max_elevation_gain" to agg.maxElevationGain,
+            "max_distance" to agg.maxDistance,
+            "max_duration" to agg.maxDuration,
+            "max_calories" to agg.maxCalories,
+            "max_avg_cadence" to agg.maxAvgCadence,
+            "max_avg_speed" to agg.maxAvgSpeed
+        )
     }
 
     private fun calculateStats(
@@ -301,49 +435,15 @@ class WorkoutRepository @Inject constructor(
     }
 
     override suspend fun getActivityItems(): List<ActivityItem> = withContext(Dispatchers.IO) {
-        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        val zoneId = ZoneId.systemDefault()
         workoutDao.getWorkoutsSince(0)
-            .map { workout ->
-                ActivityItem(
-                    id = workout.id.toString(),
-                    type = workout.activityName,
-                    date = sdf.format(Date(workout.startTime)),
-                    duration = workout.durationFormatted,
-                    calories = "${workout.totalCalories?.toInt() ?: 0} kcal",
-                    distanceGps = formatDistance(workout.distanceGps ?: 0.0),
-                    distanceSteps = formatDistance(workout.distanceSteps ?: 0.0),
-                    rawTimestamp = workout.startTime,
-                    rawDurationSeconds = workout.durationSeconds,
-                    rawCalories = workout.totalCalories ?: 0.0,
-                    rawDistanceGps = workout.distanceGps,
-                    rawDistanceSteps = workout.distanceSteps,
-                    rawAvgSpeedGps = resolveAvgSpeedKmh(workout.avgSpeedGps, workout.distanceGps, workout.durationSeconds),
-                    rawAvgSpeedSteps = resolveAvgSpeedKmh(workout.avgSpeedSteps, workout.distanceSteps, workout.durationSeconds)
-                )
-            }
+            .map { workout -> mapWorkoutToActivityItem(workout, zoneId) }
     }
 
     override fun getActivityItemsFlow(): Flow<List<ActivityItem>> {
-        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
         return workoutDao.getAllWorkouts().map { list ->
-            list.map { workout ->
-                ActivityItem(
-                    id = workout.id.toString(),
-                    type = workout.activityName,
-                    date = sdf.format(Date(workout.startTime)),
-                    duration = workout.durationFormatted,
-                    calories = "${workout.totalCalories?.toInt() ?: 0} kcal",
-                    distanceGps = formatDistance(workout.distanceGps ?: 0.0),
-                    distanceSteps = formatDistance(workout.distanceSteps ?: 0.0),
-                    rawTimestamp = workout.startTime,
-                    rawDurationSeconds = workout.durationSeconds,
-                    rawCalories = workout.totalCalories ?: 0.0,
-                    rawDistanceGps = workout.distanceGps,
-                    rawDistanceSteps = workout.distanceSteps,
-                    rawAvgSpeedGps = resolveAvgSpeedKmh(workout.avgSpeedGps, workout.distanceGps, workout.durationSeconds),
-                    rawAvgSpeedSteps = resolveAvgSpeedKmh(workout.avgSpeedSteps, workout.distanceSteps, workout.durationSeconds)
-                )
-            }
+            val zoneId = ZoneId.systemDefault()
+            list.map { workout -> mapWorkoutToActivityItem(workout, zoneId) }
         }
     }
 
@@ -417,15 +517,7 @@ class WorkoutRepository @Inject constructor(
             totalDescent = totalDescent,
             isSynced = false
         )
-        val workoutId = workoutDao.insertWorkout(workout)
-        
-        val pointsToSave = points.map { it.copy(workoutId = workoutId) }
-        workoutDao.insertPoints(pointsToSave)
-        
-        val lapsToSave = laps.map { it.copy(workoutId = workoutId) }
-        workoutDao.insertLaps(lapsToSave)
-        
-        workoutId
+        workoutDao.insertWorkoutWithPointsAndLaps(workout, points, laps)
     }
 
     override suspend fun updateHCSessionId(activityId: Long, hcSessionId: String) = withContext(Dispatchers.IO) {
@@ -515,5 +607,67 @@ class WorkoutRepository @Inject constructor(
             return (distanceMeters / durationSeconds.toDouble()) * 3.6
         }
         return null
+    }
+
+    override suspend fun insertWorkoutWithPointsAndLaps(
+        workout: WorkoutEntity,
+        points: List<WorkoutPointEntity>,
+        laps: List<WorkoutLap>
+    ): Long = withContext(Dispatchers.IO) {
+        workoutDao.insertWorkoutWithPointsAndLaps(workout, points, laps)
+    }
+
+    private fun mapWorkoutToActivityItem(workout: WorkoutEntity, zoneId: ZoneId): ActivityItem {
+        val formattedDate = Instant.ofEpochMilli(workout.startTime)
+            .atZone(zoneId)
+            .format(ACTIVITY_DATE_FORMATTER)
+
+        return ActivityItem(
+            id = workout.id.toString(),
+            type = workout.activityName,
+            date = formattedDate,
+            duration = workout.durationFormatted,
+            calories = "${workout.totalCalories?.toInt() ?: 0} kcal",
+            distanceGps = formatDistance(workout.distanceGps ?: 0.0),
+            distanceSteps = formatDistance(workout.distanceSteps ?: 0.0),
+            rawTimestamp = workout.startTime,
+            rawDurationSeconds = workout.durationSeconds,
+            rawCalories = workout.totalCalories ?: 0.0,
+            rawDistanceGps = workout.distanceGps,
+            rawDistanceSteps = workout.distanceSteps,
+            rawAvgSpeedGps = resolveAvgSpeedKmh(workout.avgSpeedGps, workout.distanceGps, workout.durationSeconds),
+            rawAvgSpeedSteps = resolveAvgSpeedKmh(workout.avgSpeedSteps, workout.distanceSteps, workout.durationSeconds)
+        )
+    }
+
+    companion object {
+        private val ACTIVITY_DATE_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
+
+        internal fun computeBestPace1km(points: List<WorkoutPointEntity>): Double? {
+            if (points.size < 2) return null
+            val hasGps = points.any { (it.distanceGps ?: 0) > 0 }
+            var minSecondsFor1km = Long.MAX_VALUE
+            var right = 0
+
+            for (left in points.indices) {
+                val startDist = if (hasGps) (points[left].distanceGps ?: 0) else (points[left].distanceSteps ?: 0)
+                while (right < points.size) {
+                    val endDist = if (hasGps) (points[right].distanceGps ?: 0) else (points[right].distanceSteps ?: 0)
+                    if (endDist - startDist >= 1000) {
+                        val deltaMillis = LapManager.parseElapsedMillis(points[right].time) -
+                            LapManager.parseElapsedMillis(points[left].time)
+                        val deltaSec = if (deltaMillis > 0L) deltaMillis / 1000L else (right - left).toLong()
+                        if (deltaSec > 0L && deltaSec < minSecondsFor1km) {
+                            minSecondsFor1km = deltaSec
+                        }
+                        break
+                    }
+                    right++
+                }
+                if (right == points.size) break
+            }
+            return if (minSecondsFor1km != Long.MAX_VALUE) minSecondsFor1km / 60.0 else null
+        }
     }
 }

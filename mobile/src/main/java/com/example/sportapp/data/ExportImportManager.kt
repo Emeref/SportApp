@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.InputStreamReader
+import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -44,22 +44,39 @@ class ExportImportManager @Inject constructor(
     }
 
     suspend fun importFromSae(uri: Uri): Long = withContext(Dispatchers.IO) {
-        val content = context.contentResolver.openInputStream(uri)?.use { inputStream ->
-            InputStreamReader(inputStream).readText()
+        context.contentResolver.openInputStream(uri)?.use { inputStream ->
+            importFromSaeStream(inputStream)
         } ?: throw Exception("Cannot read file")
+    }
 
+    internal suspend fun importFromSaeStream(
+        inputStream: InputStream,
+        maxBytes: Long = ImportSecurityGuards.MAX_IMPORT_BYTES,
+        maxPoints: Int = ImportSecurityGuards.MAX_IMPORT_POINTS
+    ): Long = withContext(Dispatchers.IO) {
+        val content = ImportSecurityGuards.readBoundedUtf8(inputStream, maxBytes)
         val importModel = json.decodeFromString<ActivityExportModel>(content)
-        
+
+        require(importModel.workout.startTime > 0L) { "Invalid workout startTime" }
+        require(importModel.workout.durationSeconds >= 0L) { "Invalid workout durationSeconds" }
+        require(importModel.points.size <= maxPoints) {
+            "Imported workout exceeds maximum allowed points ($maxPoints)"
+        }
+        importModel.points.forEach { point ->
+            val lat = point.latitude
+            val lon = point.longitude
+            if (lat != null || lon != null) {
+                require(
+                    lat != null && lon != null && ImportSecurityGuards.isValidCoordinatePair(lat, lon)
+                ) { "Invalid GPS coordinates in imported SAE file" }
+            }
+        }
+
         val newWorkout = importModel.workout.toEntity().copy(id = 0, isSynced = false)
-        val newWorkoutId = repository.insertWorkout(newWorkout)
+        val newPoints = importModel.points.map { it.toEntity(0L) }
+        val newLaps = importModel.laps.map { it.toEntity(0L) }
 
-        val newPoints = importModel.points.map { it.toEntity(newWorkoutId) }
-        repository.insertPoints(newPoints)
-
-        val newLaps = importModel.laps.map { it.toEntity(newWorkoutId) }
-        repository.insertLaps(newLaps)
-
-        newWorkoutId
+        workoutDao.insertWorkoutWithPointsAndLaps(newWorkout, newPoints, newLaps)
     }
 
     private fun WorkoutEntity.toDto() = WorkoutExportDto(
