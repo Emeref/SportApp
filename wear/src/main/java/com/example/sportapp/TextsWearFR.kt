@@ -184,4 +184,5 @@ object TextsWearFR : WearTexts {
     override val PERM_LABEL_LOCATION = "GPS"
     override val PERM_LABEL_BODY_SENSORS = "Pouls"
     override val PERM_LABEL_ACTIVITY_RECOGNITION = "Pas"
+    override val SETTINGS_VERSION = "Version"
 }

@@ -1,0 +1,29 @@
+# Changelog — SportApp
+
+Wszystkie istotne zmiany w aplikacji SportApp (`:mobile` i `:wear`) są dokumentowane w tym pliku zgodnie z konwencją [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) i zasadami [Semantic Versioning](https://semver.org/lang/pl/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-27
+
+### Dodano
+- Wyświetlanie aktualnego numeru wersji aplikacji (`Wersja 0.1.0`) na ekranie Ustawień w `:mobile` (bezpośrednio pod logotypami MRF i eMeReF) oraz w `:wear` (na końcu listy ustawień) we wszystkich 7 obsługiwanych językach (`PL`, `EN`, `DE`, `ES`, `FR`, `IT`, `PT`).
+- Konfiguracja `signingConfigs.release` w `:mobile` i `:wear` odczytywana z `local.properties` lub zmiennych środowiskowych (klucz podpisujący przechowywany poza repozytorium Git).
+- Zadania Gradle `exportDebugInstallers`, `exportReleaseInstallers` i `exportAllInstallers` generujące instalatory `SportApp_<Debug/Release>_<Wersja>_<Mobile/Wear>.apk` w ignorowanym przez Git katalogu `/releases/`.
+- Zasady wersjonowania SemVer, monotonicznego `APP_BASE_VERSION_CODE`, prowadzenia `CHANGELOG.md` oraz archiwizacji instalatorów na Dysku Google (`SportApp_Wersje`) w `agents.md`.
+- Automatyczne testy spójności tłumaczeń (`MobileLocalizationConsistencyTest`, `WearLocalizationConsistencyTest`) oraz nowe testy jednostkowe, Robolectric i `androidTest` (`LiveTrackingServiceTest`, `WorkoutDefinitionViewModelTest`, `FilterDialogUiTest`, `PermissionDeniedScreenTest`).
+
+### Zmieniono
+- Ustawiono bazową wersję aplikacji w `gradle.properties` na `0.1.0` (`APP_BASE_VERSION_CODE=1`: `:mobile = 10001`, `:wear = 20001`).
+- Podniesiono `espresso-core` z `3.6.1` do `3.7.0` dla pełnej kompatybilności testów instrumentowanych z Android 17 (API 37).
+- Przeprowadzono kontekstowy audyt i korektę tłumaczeń w 14 plikach `TextsMobile*.kt` i `TextsWear*.kt` (PL, EN, DE, ES, FR, IT, PT).
+- Poszerzono kolumny tabeli `ActivityListScreen` (`Kalorie`, `Dystans (GPS)`, `Dystans (kroki)`) oraz poprawiono odstępy i elipsowanie stopki `FilterDialog` (krótsze `DE`: `"Leeren"`).
+
+### Naprawiono
+- `BUG-6`: bezpieczne zatrzymywanie `LiveTrackingService` bez crasha `SecurityException` / `IllegalStateException` przy braku uprawnień lokalizacji lub restarcie z `null` intentem (`START_NOT_STICKY`).
+- `BUG-7`: zachowywanie `isDefault`, `sortOrder` i `displayOrder` podczas edycji definicji sportu.
+- `BUG-2`: usunięcie zdublowanego przycisku resetu oraz przypięty nagłówek i stopka w `FilterDialog`.
+- `BUG-5`: natychmiastowe anulowanie subskrypcji `/subscribe_live` po zakończeniu sesji i wznawianie jej dla kolejnej aktywnej sesji bez opuszczania `LiveTrackingScreen` (`DIFF-03`, `DIFF-04`).
+- `BUG-4`, `OBS-3`, `OBS-5`: szerokość kolumny `Czas trwania`, usunięcie zduplikowanego opisu `Tętno maksymalne`, kontrast pigułki HR w Dark Mode oraz usunięcie zdublowanej jednostki `Tętno (bpm) (bpm)` w `ActivityTrimScreen`.
+- `BUG-1`: naprawa uruchamiania `androidTest` na API 37 (`espresso-core:3.7.0`) oraz wybudzania ekranu w `PermissionDeniedScreenTest` na Wear OS.
+- `DIFF-06`, `DIFF-08`: deterministyczna elizja francuskich miesięcy (`d'avril`, `d'août`, `d'octobre`), zgodność rodzaju `COLOR_CUSTOM = "Personalizada"` w PT oraz pełne etykiety `PERM_CONTINUE_WITHOUT` w PL (`"Kontynuuj mimo to"`) i EN (`"Continue anyway"`).

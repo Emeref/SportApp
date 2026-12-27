@@ -639,4 +639,5 @@ object TextsMobileEN : MobileTexts {
     override val PERM_OPEN_SETTINGS = "Open settings"
     override val PERM_CONTINUE_WITHOUT_MAP = "Continue without map"
     override val DEF_MAP_PHONE_ONLY_NOTE = "GPS track recording and phone map preview only (never shown on watch)."
+    override val SETTINGS_VERSION = "Version"
 }

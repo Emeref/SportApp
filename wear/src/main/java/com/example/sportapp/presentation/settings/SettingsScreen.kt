@@ -19,7 +19,9 @@ import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.Chip
 import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.ListHeader
+import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
+import com.example.sportapp.BuildConfig
 import com.example.sportapp.LocalWearTexts
 import com.example.sportapp.presentation.components.wearRotaryScroll
 
@@ -90,6 +92,15 @@ fun SettingsScreen(
                 onClick = { navController.navigate("language_selection") },
                 icon = { Icon(Icons.Default.Language, contentDescription = texts.SETTINGS_LANGUAGE) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+            )
+        }
+
+        item {
+            Text(
+                text = "${texts.SETTINGS_VERSION} ${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.caption2,
+                color = Color.Gray,
+                modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
             )
         }
     }

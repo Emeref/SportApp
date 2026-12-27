@@ -97,6 +97,9 @@ class WearLocalizationConsistencyTest {
         assertFalse(TextsWearPT.PERM_CONTINUE_WITHOUT.endsWith(" sem"))
         assertFalse(TextsWearPL.PERM_CONTINUE_WITHOUT.endsWith(" bez"))
         assertFalse(TextsWearEN.PERM_CONTINUE_WITHOUT.endsWith(" without"))
+        assertEquals("Wersja", TextsWearPL.SETTINGS_VERSION)
+        assertEquals("Version", TextsWearEN.SETTINGS_VERSION)
+        assertEquals("0.1.0", BuildConfig.VERSION_NAME)
 
         for ((lang, texts) in allLanguages) {
             assertTrue("MENU_SPORT too long in $lang", texts.MENU_SPORT.length <= 16)

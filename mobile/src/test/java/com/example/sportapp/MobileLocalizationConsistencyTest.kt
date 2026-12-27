@@ -119,6 +119,8 @@ class MobileLocalizationConsistencyTest {
 
         assertFalse(TextsMobileDE.homeResultsMonth().contains("aus "))
         assertEquals("Leeren", TextsMobileDE.FILTER_RESET)
+        assertEquals("Wersja", TextsMobilePL.SETTINGS_VERSION)
+        assertEquals("Version", TextsMobileEN.SETTINGS_VERSION)
         assertEquals("Résultats d'avril :", TextsMobileFR.formatFrenchMonthResults("avril"))
         assertEquals("Résultats d'août :", TextsMobileFR.formatFrenchMonthResults("août"))
         assertEquals("Résultats d'octobre :", TextsMobileFR.formatFrenchMonthResults("octobre"))

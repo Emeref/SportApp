@@ -639,4 +639,5 @@ object TextsMobileDE : MobileTexts {
     override val PERM_OPEN_SETTINGS = "Einstellungen öffnen"
     override val PERM_CONTINUE_WITHOUT_MAP = "Ohne Karte fortfahren"
     override val DEF_MAP_PHONE_ONLY_NOTE = "Nur GPS-Aufzeichnung und Kartenansicht auf dem Smartphone (nie auf der Uhr)."
+    override val SETTINGS_VERSION = "Version"
 }

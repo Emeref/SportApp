@@ -16,7 +16,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.sportapp.BuildConfig
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.R
 import com.example.sportapp.config.LocalFeatureFlags
@@ -173,30 +175,42 @@ fun SettingsScreen(
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 16.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Image(
-                    painter = painterResource(
-                        id = if (isDark) R.drawable.logo_mrf_dark_mode else R.drawable.logo_mrf
-                    ),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .height(24.dp)
-                        .padding(horizontal = 12.dp)
-                )
-                Image(
-                    painter = painterResource(
-                        id = if (isDark) R.drawable.logo_emeref_dark_mode else R.drawable.logo_emeref
-                    ),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .height(24.dp)
-                        .padding(horizontal = 12.dp)
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Image(
+                        painter = painterResource(
+                            id = if (isDark) R.drawable.logo_mrf_dark_mode else R.drawable.logo_mrf
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .height(24.dp)
+                            .padding(horizontal = 12.dp)
+                    )
+                    Image(
+                        painter = painterResource(
+                            id = if (isDark) R.drawable.logo_emeref_dark_mode else R.drawable.logo_emeref
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .height(24.dp)
+                            .padding(horizontal = 12.dp)
+                    )
+                }
+
+                Text(
+                    text = "${texts.SETTINGS_VERSION} ${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
                 )
             }
 
