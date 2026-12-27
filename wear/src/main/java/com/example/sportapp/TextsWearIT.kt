@@ -20,7 +20,7 @@ object TextsWearIT : WearTexts {
     override val STATS_PERIOD_7_DAYS = "Ultimi 7 giorni"
     override val STATS_PERIOD_30_DAYS = "Ultimi 30 giorni"
     override val STATS_PERIOD_YEAR = "Ultimo anno"
-    override fun statsPeriodCustom(days: Int) = "Ultimi $days giorni"
+    override fun statsPeriodCustom(days: Int) = if (days == 1) "Ultimo giorno" else "Ultimi $days giorni"
 
     override val STATS_WIDGET_COUNT = "Numero di attività"
     override val STATS_WIDGET_DISTANCE_GPS = "Distanza (GPS)"
@@ -36,7 +36,7 @@ object TextsWearIT : WearTexts {
 
     // Settings
     override val SETTINGS_TITLE = "Impostazioni"
-    override val SETTINGS_HEALTH_DATA = "Dati sanitari"
+    override val SETTINGS_HEALTH_DATA = "Dati salute"
     override val SETTINGS_SCREEN = "Schermo"
     override val SETTINGS_SCREEN_ALWAYS_ON = "Sempre attivo"
     override val SETTINGS_SCREEN_AMBIENT = "Modalità Ambient"
@@ -70,7 +70,7 @@ object TextsWearIT : WearTexts {
     override val GENDER_MALE = "Uomo"
     override val GENDER_FEMALE = "Donna"
 
-    override fun healthAgeValue(age: Int) = "$age anni"
+    override fun healthAgeValue(age: Int) = if (age == 1) "1 anno" else "$age anni"
     override fun healthWeightValue(weight: Double) = if (weight == weight.toInt().toDouble()) "${weight.toInt()} kg" else String.format(Locale.US, "%.1f kg", weight)
     override fun healthHeightValue(height: Double) = if (height == height.toInt().toDouble()) "${height.toInt()} cm" else String.format(Locale.US, "%.1f cm", height)
     override fun healthStepLengthValue(length: Int) = "$length cm"
@@ -95,7 +95,7 @@ object TextsWearIT : WearTexts {
     override val WORKOUT_LABEL_STEPS = "Passi"
     override val WORKOUT_LABEL_DISTANCE = "Distanza"
     override val WORKOUT_LABEL_SPEED = "Velocità"
-    override val WORKOUT_LABEL_HR = "Frequenza"
+    override val WORKOUT_LABEL_HR = "Battito"
     override val WORKOUT_LABEL_PRESSURE = "Pressione"
     override val WORKOUT_LABEL_ALTITUDE = "Altitudine"
 
@@ -166,10 +166,10 @@ object TextsWearIT : WearTexts {
     //Stats page
     override val STATS_WIDGET_MAX_SPEED = "Velocità massima"
     override val STATS_WIDGET_MAX_ALTITUDE = "Altitudine massima"
-    override val STATS_WIDGET_MAX_ELEVATION_GAIN = "Massimo dislivello"
+    override val STATS_WIDGET_MAX_ELEVATION_GAIN = "Max dislivello positivo"
     override val STATS_WIDGET_MAX_DISTANCE = "Distanza massima"
     override val STATS_WIDGET_MAX_DURATION = "Durata massima"
-    override val STATS_WIDGET_MAX_CALORIES = "Massimo consumo calorico"
+    override val STATS_WIDGET_MAX_CALORIES = "Max calorie bruciate"
     override val STATS_WIDGET_MAX_AVG_CADENCE = "Massima cadenza media"
     override val STATS_WIDGET_MAX_AVG_SPEED = "Massima velocità media"
     override val RECOVERY_PAUSED_TITLE = "Allenamento in pausa"
@@ -180,8 +180,9 @@ object TextsWearIT : WearTexts {
     override val PERM_DENIED_DESC = "Richiesto per i sensori"
     override val PERM_REQUEST_BTN = "Concedi"
     override val PERM_OPEN_SETTINGS = "Impostazioni"
-    override val PERM_CONTINUE_WITHOUT = "Continua senza"
+    override val PERM_CONTINUE_WITHOUT = "Continua comunque"
     override val PERM_LABEL_LOCATION = "GPS"
     override val PERM_LABEL_BODY_SENSORS = "Battito"
     override val PERM_LABEL_ACTIVITY_RECOGNITION = "Passi"
+    override val SETTINGS_VERSION = "Versione"
 }

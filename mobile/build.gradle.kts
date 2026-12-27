@@ -13,13 +13,23 @@ android {
     namespace = "com.example.sportapp"
     compileSdk = 36
 
+    val localProperties = Properties()
+    val localPropertiesFile = rootProject.file("local.properties")
+    if (localPropertiesFile.exists()) {
+        localPropertiesFile.inputStream().use { localProperties.load(it) }
+    }
+    fun secretOrEnv(propKey: String, envKey: String): String {
+        return localProperties.getProperty(propKey)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: System.getenv(envKey)?.trim().orEmpty()
+    }
+
     defaultConfig {
         applicationId = "com.example.sportapp"
         minSdk = 30
         targetSdk = 35
         val baseVersionCode = (project.findProperty("APP_BASE_VERSION_CODE") as? String)?.toIntOrNull() ?: 1
         require(baseVersionCode in 1..9_999) { "APP_BASE_VERSION_CODE must be in 1..9999 to prevent versionCode collision with :wear" }
-        val appVersionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "1.0.0"
+        val appVersionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "0.1.0"
         versionCode = 10_000 + baseVersionCode
         versionName = appVersionName
 
@@ -27,16 +37,6 @@ android {
         val featurePropertiesFile = rootProject.file("feature-flags.properties")
         if (featurePropertiesFile.exists()) {
             featurePropertiesFile.inputStream().use { featureProperties.load(it) }
-        }
-
-        val localProperties = Properties()
-        val localPropertiesFile = rootProject.file("local.properties")
-        if (localPropertiesFile.exists()) {
-            localPropertiesFile.inputStream().use { localProperties.load(it) }
-        }
-        fun secretOrEnv(propKey: String, envKey: String): String {
-            return localProperties.getProperty(propKey)?.trim()?.takeIf { it.isNotEmpty() }
-                ?: System.getenv(envKey)?.trim().orEmpty()
         }
         fun featureFlag(key: String, defaultValue: Boolean): Boolean {
             val raw = localProperties.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
@@ -85,10 +85,34 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val releaseStoreFilePath = secretOrEnv("RELEASE_STORE_FILE", "RELEASE_STORE_FILE")
+    val releaseStorePassword = secretOrEnv("RELEASE_STORE_PASSWORD", "RELEASE_STORE_PASSWORD")
+    val releaseKeyAlias = secretOrEnv("RELEASE_KEY_ALIAS", "RELEASE_KEY_ALIAS")
+    val releaseKeyPassword = secretOrEnv("RELEASE_KEY_PASSWORD", "RELEASE_KEY_PASSWORD")
+    val hasReleaseSigning = releaseStoreFilePath.isNotEmpty() &&
+        releaseStorePassword.isNotEmpty() &&
+        releaseKeyAlias.isNotEmpty() &&
+        releaseKeyPassword.isNotEmpty() &&
+        file(releaseStoreFilePath).exists()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFilePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

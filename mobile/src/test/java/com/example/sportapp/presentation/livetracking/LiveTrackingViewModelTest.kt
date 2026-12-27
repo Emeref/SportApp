@@ -322,4 +322,186 @@ class LiveTrackingViewModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `live subscription cancels on FINISHED and does not resend subscribe_live afterwards`() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        val subscribeCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val unsubscribeCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        io.mockk.mockkObject(com.example.sportapp.data.WearNodeResolver)
+        io.mockk.mockkStatic(com.google.android.gms.wearable.Wearable::class)
+        try {
+            val watchNode = mockk<com.google.android.gms.wearable.Node>(relaxed = true) {
+                every { id } returns "watch-1"
+            }
+            val messageClient = mockk<com.google.android.gms.wearable.MessageClient>(relaxed = true) {
+                every {
+                    sendMessage(any(), eq(LiveSessionProtocol.PATH_SUBSCRIBE_LIVE), any())
+                } answers {
+                    subscribeCalls.incrementAndGet()
+                    com.google.android.gms.tasks.Tasks.forResult(1)
+                }
+                every {
+                    sendMessage(any(), eq(LiveSessionProtocol.PATH_UNSUBSCRIBE_LIVE), any())
+                } answers {
+                    unsubscribeCalls.incrementAndGet()
+                    com.google.android.gms.tasks.Tasks.forResult(2)
+                }
+            }
+            val dataClient = mockk<com.google.android.gms.wearable.DataClient>(relaxed = true)
+            every {
+                com.google.android.gms.wearable.Wearable.getMessageClient(any<Context>())
+            } returns messageClient
+            every {
+                com.google.android.gms.wearable.Wearable.getDataClient(any<Context>())
+            } returns dataClient
+            io.mockk.coEvery {
+                com.example.sportapp.data.WearNodeResolver.resolveReachableWatchNodes(any())
+            } returns listOf(watchNode)
+
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val settingsManager = mockk<MobileSettingsManager>(relaxed = true) {
+                every { settingsFlow } returns flowOf(MobileSettingsState())
+            }
+            val vm = LiveTrackingViewModel(
+                context = context,
+                liveLocationDao = mockk<LiveLocationDao>(relaxed = true),
+                repository = FakeWorkoutRepository(),
+                mobileSettingsManager = settingsManager
+            )
+
+            vm.setScreenVisible(true)
+            dispatcher.scheduler.advanceTimeBy(100)
+            dispatcher.scheduler.runCurrent()
+            assertEquals(1, subscribeCalls.get())
+
+            vm.processLiveMetrics(
+                LiveMetricsPayload(
+                    timestamp = System.currentTimeMillis(),
+                    startTime = 12_345L,
+                    definitionId = 1L,
+                    duration = "00:45",
+                    status = "ACTIVE",
+                    metrics = mapOf("bpm" to "140")
+                )
+            )
+            dispatcher.scheduler.runCurrent()
+
+            vm.processLiveMetrics(
+                LiveMetricsPayload(
+                    timestamp = System.currentTimeMillis(),
+                    startTime = 12_345L,
+                    definitionId = 1L,
+                    duration = "00:50",
+                    status = LiveSessionProtocol.STATUS_FINISHED,
+                    metrics = mapOf("bpm" to "110")
+                )
+            )
+            dispatcher.scheduler.runCurrent()
+            assertTrue(vm.isFinished.value)
+            assertEquals(1, unsubscribeCalls.get())
+
+            dispatcher.scheduler.advanceTimeBy(2 * LiveSessionProtocol.SUBSCRIPTION_RENEW_INTERVAL_MS)
+            dispatcher.scheduler.runCurrent()
+            vm.setScreenVisible(true)
+            dispatcher.scheduler.advanceTimeBy(100)
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(1, subscribeCalls.get())
+        } finally {
+            io.mockk.unmockkObject(com.example.sportapp.data.WearNodeResolver)
+            io.mockk.unmockkStatic(com.google.android.gms.wearable.Wearable::class)
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `live subscription restarts when a new active session arrives while screen stays visible`() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        val subscribeCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val unsubscribeCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        io.mockk.mockkObject(com.example.sportapp.data.WearNodeResolver)
+        io.mockk.mockkStatic(com.google.android.gms.wearable.Wearable::class)
+        try {
+            val watchNode = mockk<com.google.android.gms.wearable.Node>(relaxed = true) {
+                every { id } returns "watch-1"
+            }
+            val messageClient = mockk<com.google.android.gms.wearable.MessageClient>(relaxed = true) {
+                every {
+                    sendMessage(any(), eq(LiveSessionProtocol.PATH_SUBSCRIBE_LIVE), any())
+                } answers {
+                    subscribeCalls.incrementAndGet()
+                    com.google.android.gms.tasks.Tasks.forResult(1)
+                }
+                every {
+                    sendMessage(any(), eq(LiveSessionProtocol.PATH_UNSUBSCRIBE_LIVE), any())
+                } answers {
+                    unsubscribeCalls.incrementAndGet()
+                    com.google.android.gms.tasks.Tasks.forResult(2)
+                }
+            }
+            val dataClient = mockk<com.google.android.gms.wearable.DataClient>(relaxed = true)
+            every {
+                com.google.android.gms.wearable.Wearable.getMessageClient(any<Context>())
+            } returns messageClient
+            every {
+                com.google.android.gms.wearable.Wearable.getDataClient(any<Context>())
+            } returns dataClient
+            io.mockk.coEvery {
+                com.example.sportapp.data.WearNodeResolver.resolveReachableWatchNodes(any())
+            } returns listOf(watchNode)
+
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val settingsManager = mockk<MobileSettingsManager>(relaxed = true) {
+                every { settingsFlow } returns flowOf(MobileSettingsState())
+            }
+            val vm = LiveTrackingViewModel(
+                context = context,
+                liveLocationDao = mockk<LiveLocationDao>(relaxed = true),
+                repository = FakeWorkoutRepository(),
+                mobileSettingsManager = settingsManager
+            )
+
+            vm.setScreenVisible(true)
+            dispatcher.scheduler.advanceTimeBy(100)
+            dispatcher.scheduler.runCurrent()
+            assertEquals(1, subscribeCalls.get())
+
+            vm.processLiveMetrics(
+                LiveMetricsPayload(
+                    timestamp = System.currentTimeMillis(),
+                    startTime = 12_345L,
+                    definitionId = 1L,
+                    duration = "00:45",
+                    status = LiveSessionProtocol.STATUS_FINISHED,
+                    metrics = mapOf("bpm" to "110")
+                )
+            )
+            dispatcher.scheduler.runCurrent()
+            assertTrue(vm.isFinished.value)
+            assertEquals(1, unsubscribeCalls.get())
+
+            vm.processDataMap(
+                com.google.android.gms.wearable.DataMap().apply {
+                    putLong("startTime", 99_999L)
+                    putLong("timestamp", System.currentTimeMillis())
+                    putString("status", "ACTIVE")
+                    putBoolean("isFinished", false)
+                }
+            )
+            dispatcher.scheduler.advanceTimeBy(100)
+            dispatcher.scheduler.runCurrent()
+
+            assertFalse(vm.isFinished.value)
+            assertEquals(2, subscribeCalls.get())
+        } finally {
+            io.mockk.unmockkObject(com.example.sportapp.data.WearNodeResolver)
+            io.mockk.unmockkStatic(com.google.android.gms.wearable.Wearable::class)
+            Dispatchers.resetMain()
+        }
+    }
 }

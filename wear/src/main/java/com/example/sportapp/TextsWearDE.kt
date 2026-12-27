@@ -7,7 +7,7 @@ object TextsWearDE : WearTexts {
     override val MENU_SPORT = "Sport"
     override val MENU_STATISTICS = "Statistiken"
     override val MENU_SETTINGS = "Einstellungen"
-    override val APP_LOGO_DESC = "SportApp Logo"
+    override val APP_LOGO_DESC = "SportApp-Logo"
 
     // Choose Sport
     override val CHOOSE_SPORT_TITLE = "Sport wählen"
@@ -20,7 +20,7 @@ object TextsWearDE : WearTexts {
     override val STATS_PERIOD_7_DAYS = "Letzte 7 Tage"
     override val STATS_PERIOD_30_DAYS = "Letzte 30 Tage"
     override val STATS_PERIOD_YEAR = "Letztes Jahr"
-    override fun statsPeriodCustom(days: Int) = "Letzte $days Tage"
+    override fun statsPeriodCustom(days: Int) = if (days == 1) "Letzter Tag" else "Letzte $days Tage"
 
     override val STATS_WIDGET_COUNT = "Anzahl der Aktivitäten"
     override val STATS_WIDGET_DISTANCE_GPS = "Distanz (GPS)"
@@ -41,7 +41,7 @@ object TextsWearDE : WearTexts {
     override val SETTINGS_SCREEN_ALWAYS_ON = "Immer an"
     override val SETTINGS_SCREEN_AMBIENT = "Ambient-Modus"
     override val SETTINGS_SCREEN_AUTO = "Automatik-Modus"
-    override val SETTINGS_CLOCK_COLOR = "Uhrfarbe"
+    override val SETTINGS_CLOCK_COLOR = "Uhrzeitfarbe"
     override val SETTINGS_SCREEN_BEHAVIOR_TITLE = "Bildschirmverhalten"
     override val SETTINGS_LANGUAGE = "Sprache"
     override val SETTINGS_LANGUAGE_SELECTION_TITLE = "Sprache wählen"
@@ -70,7 +70,7 @@ object TextsWearDE : WearTexts {
     override val GENDER_MALE = "Mann"
     override val GENDER_FEMALE = "Frau"
 
-    override fun healthAgeValue(age: Int) = "$age Jahre"
+    override fun healthAgeValue(age: Int) = if (age == 1) "1 Jahr" else "$age Jahre"
     override fun healthWeightValue(weight: Double) = if (weight == weight.toInt().toDouble()) "${weight.toInt()} kg" else String.format(Locale.US, "%.1f kg", weight)
     override fun healthHeightValue(height: Double) = if (height == height.toInt().toDouble()) "${height.toInt()} cm" else String.format(Locale.US, "%.1f cm", height)
     override fun healthStepLengthValue(length: Int) = "$length cm"
@@ -104,7 +104,7 @@ object TextsWearDE : WearTexts {
     override val SENSOR_CALORIES_SUM = "Verbrannte Kalorien"
     override val SENSOR_CALORIES_MIN = "Kalorien pro Minute"
     override val SENSOR_STEPS = "Schritte"
-    override val SENSOR_STEPS_MIN = "Trittfrequenz (Schritte/Min)"
+    override val SENSOR_STEPS_MIN = "Schrittfrequenz (Schr./Min)"
     override val SENSOR_DISTANCE_STEPS = "Distanz (Schritte)"
     override val SENSOR_SPEED_GPS = "Geschwindigkeit"
     override val SENSOR_SPEED_STEPS = "Geschwindigkeit (Schritte)"
@@ -169,19 +169,20 @@ object TextsWearDE : WearTexts {
     override val STATS_WIDGET_MAX_ELEVATION_GAIN = "Höchster Höhengewinn"
     override val STATS_WIDGET_MAX_DISTANCE = "Größte Distanz"
     override val STATS_WIDGET_MAX_DURATION = "Längste Dauer"
-    override val STATS_WIDGET_MAX_CALORIES = "Maximaler Kalorienverbrauch"
-    override val STATS_WIDGET_MAX_AVG_CADENCE = "Höchste durchschn. Trittfrequenz"
+    override val STATS_WIDGET_MAX_CALORIES = "Meiste Kalorien"
+    override val STATS_WIDGET_MAX_AVG_CADENCE = "Höchste durchschn. Schrittfrequenz"
     override val STATS_WIDGET_MAX_AVG_SPEED = "Höchste durchschn. Geschw."
     override val RECOVERY_PAUSED_TITLE = "Pausiertes Training"
     override val RECOVERY_PAUSED_SUBTITLE = "Fortsetzen oder beenden und speichern?"
 
     // Permissions
-    override val PERM_DENIED_TITLE = "Fehlende Rechte"
+    override val PERM_DENIED_TITLE = "Fehlende Berechtigungen"
     override val PERM_DENIED_DESC = "Erforderlich für Sensoren"
-    override val PERM_REQUEST_BTN = "Berechtigung erteilen"
+    override val PERM_REQUEST_BTN = "Erteilen"
     override val PERM_OPEN_SETTINGS = "Einstellungen"
     override val PERM_CONTINUE_WITHOUT = "Ohne fortfahren"
     override val PERM_LABEL_LOCATION = "GPS"
     override val PERM_LABEL_BODY_SENSORS = "Puls"
     override val PERM_LABEL_ACTIVITY_RECOGNITION = "Schritte"
+    override val SETTINGS_VERSION = "Version"
 }

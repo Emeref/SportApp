@@ -41,6 +41,21 @@ Ponadto chcesz aby aplikacja działała szybko i była dobrze skonfigurowana.
 - **KAŻDY** nowy feature musi posiadać odpowiadające mu testy jednostkowe (Unit Tests) lub integracyjne.
 - Przed zatwierdzeniem jakichkolwiek zmian, należy upewnić się, że **WSZYSTKIE** istniejące testy przechodzą pomyślnie.
 - Komenda do weryfikacji testów: `./gradlew test` lub specyficzne zadania dla modułów (np. `:mobile:testDebugUnitTest`).
+- **Izolacja danych testowych (OBOWIĄZKOWE)**: Testy na urządzeniach fizycznych i emulatorach z danymi użytkownika wykonujemy **wyłącznie na treningach testowych**. Zwykłe treningi użytkownika muszą pozostać w stanie całkowicie nienaruszonym. Dozwolone jest skopiowanie dowolnego istniejącego treningu pod inną, wyraźnie oznaczoną nazwą testową (np. `TEST_COPY_*`), wykonanie na kopii testów (edycja/przycinanie, wykresy, eksport, usuwanie), a po zakończeniu testów usunięcie danych testowych i przywrócenie stanu wyjściowego bazy.
+
+## Git i Branchowanie
+- Wszystkie zmiany (kod, testy, konfiguracja, dokumentacja) wykonujemy **wyłącznie na dedykowanych branchach** — nigdy nie wprowadzamy zmian ani nie commitujemy bezpośrednio na `master`.
+- Przed pierwszą edycją zawsze weryfikuj aktywny branch (`git branch --show-current`) i w razie potrzeby utwórz nowy branch z `master`.
+
+## Wersjonowanie, Changelog i Dystrybucja Instalatorów
+- **Semantic Versioning (`MAJOR.MINOR.PATCH`)**: wersję aplikacji definiuje `APP_VERSION_NAME` w `gradle.properties` (wersja bazowa: `0.1.0`):
+  - `PATCH` (`0.1.x`): poprawki błędów, tłumaczeń (L10N) i drobne usprawnienia bez łamania kompatybilności.
+  - `MINOR` (`0.x.0`): nowe funkcje wstecznie kompatybilne.
+  - `MAJOR` (`x.0.0`): zmiany łamiące kompatybilność lub pierwsze pełne wydanie `1.0.0`.
+- **Monotoniczny `APP_BASE_VERSION_CODE`**: przy każdym podbiciu `APP_VERSION_NAME` zwiększ `APP_BASE_VERSION_CODE` w `gradle.properties` o `+1` (zakres `1..9999`, nigdy nie zmniejszaj; `:mobile = 10000 + base`, `:wear = 20000 + base`).
+- **Obowiązkowy `CHANGELOG.md`**: każda zmiana wchodząca do wydania musi być dopisana w `CHANGELOG.md` (format *Keep a Changelog*: `Dodano` / `Zmieniono` / `Naprawiono` / `Bezpieczeństwo`) przed wygenerowaniem instalatorów.
+- **Lokalny eksport instalatorów (poza Git)**: po podbiciu wersji uruchom `.\gradlew.bat exportAllInstallers` (zapisuje pliki `SportApp_<Release/Debug>_<Numer_Wersji>_<Mobile/Wear>.apk` w ignorowanym przez Git folderze `/releases/`). Klucz podpisujący `Release` (`RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`) przechowuj wyłącznie poza repozytorium Git i konfiguruj przez `local.properties` lub zmienne środowiskowe.
+- **Archiwizacja na Dysku Google**: po wygenerowaniu instalatorów dla nowej wersji wgraj je do folderu `SportApp_Wersje` (`https://drive.google.com/drive/u/0/folders/1HiPCWmVEVaLY5Zkw2bVAEylJ7Wdr7SHR`, ID: `1HiPCWmVEVaLY5Zkw2bVAEylJ7Wdr7SHR`) poleceniem: `gdrive mutate upload <plik> --mime-type "application/vnd.android.package-archive" --parent 1HiPCWmVEVaLY5Zkw2bVAEylJ7Wdr7SHR`.
 
 ## Ważne
 - Dodawaj nowe funkcjonalności na końcu istniejących plików.

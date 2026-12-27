@@ -20,7 +20,7 @@ object TextsWearEN : WearTexts {
     override val STATS_PERIOD_7_DAYS = "Last 7 days"
     override val STATS_PERIOD_30_DAYS = "Last 30 days"
     override val STATS_PERIOD_YEAR = "Last year"
-    override fun statsPeriodCustom(days: Int) = "Last $days days"
+    override fun statsPeriodCustom(days: Int) = if (days == 1) "Last 1 day" else "Last $days days"
 
     override val STATS_WIDGET_COUNT = "Activity count"
     override val STATS_WIDGET_DISTANCE_GPS = "Distance (GPS)"
@@ -70,7 +70,7 @@ object TextsWearEN : WearTexts {
     override val GENDER_MALE = "Male"
     override val GENDER_FEMALE = "Female"
 
-    override fun healthAgeValue(age: Int) = "$age years"
+    override fun healthAgeValue(age: Int) = if (age == 1) "1 year" else "$age years"
     override fun healthWeightValue(weight: Double) = if (weight == weight.toInt().toDouble()) "${weight.toInt()} kg" else String.format(Locale.US, "%.1f kg", weight)
     override fun healthHeightValue(height: Double) = if (height == height.toInt().toDouble()) "${height.toInt()} cm" else String.format(Locale.US, "%.1f cm", height)
     override fun healthStepLengthValue(length: Int) = "$length cm"
@@ -95,12 +95,12 @@ object TextsWearEN : WearTexts {
     override val WORKOUT_LABEL_STEPS = "Steps"
     override val WORKOUT_LABEL_DISTANCE = "Distance"
     override val WORKOUT_LABEL_SPEED = "Speed"
-    override val WORKOUT_LABEL_HR = "Heart Rate"
+    override val WORKOUT_LABEL_HR = "Heart rate"
     override val WORKOUT_LABEL_PRESSURE = "Pressure"
     override val WORKOUT_LABEL_ALTITUDE = "Altitude"
 
     // Sensors Names (for WorkoutDefinition)
-    override val SENSOR_HEART_RATE = "Heart Rate"
+    override val SENSOR_HEART_RATE = "Heart rate"
     override val SENSOR_CALORIES_SUM = "Calories burned"
     override val SENSOR_CALORIES_MIN = "Calories per minute"
     override val SENSOR_STEPS = "Steps"
@@ -127,12 +127,12 @@ object TextsWearEN : WearTexts {
     override val SUMMARY_TITLE = "SUMMARY"
     override val SUMMARY_CONFIRM_DESC = "Confirm"
     override val SUMMARY_DURATION = "Duration"
-    override val SUMMARY_AVG_HR = "Avg Heart Rate"
-    override val SUMMARY_MAX_HR = "Max Heart Rate"
-    override val SUMMARY_AVG_SPEED = "Avg Speed"
-    override val SUMMARY_MAX_SPEED = "Max Speed"
-    override val SUMMARY_AVG_SPEED_STEPS = "Avg Speed (steps)"
-    override val SUMMARY_MAX_SPEED_STEPS = "Max Speed (steps)"
+    override val SUMMARY_AVG_HR = "Avg heart rate"
+    override val SUMMARY_MAX_HR = "Max heart rate"
+    override val SUMMARY_AVG_SPEED = "Avg speed"
+    override val SUMMARY_MAX_SPEED = "Max speed"
+    override val SUMMARY_AVG_SPEED_STEPS = "Avg speed (steps)"
+    override val SUMMARY_MAX_SPEED_STEPS = "Max speed (steps)"
     override val SUMMARY_DISTANCE = "Distance"
     override val SUMMARY_DISTANCE_STEPS = "Distance (steps)"
     override val SUMMARY_STEPS = "Steps"
@@ -180,8 +180,9 @@ object TextsWearEN : WearTexts {
     override val PERM_DENIED_DESC = "Required for sensors"
     override val PERM_REQUEST_BTN = "Grant permissions"
     override val PERM_OPEN_SETTINGS = "Settings"
-    override val PERM_CONTINUE_WITHOUT = "Continue without"
+    override val PERM_CONTINUE_WITHOUT = "Continue anyway"
     override val PERM_LABEL_LOCATION = "GPS"
     override val PERM_LABEL_BODY_SENSORS = "Heart rate"
     override val PERM_LABEL_ACTIVITY_RECOGNITION = "Steps"
+    override val SETTINGS_VERSION = "Version"
 }

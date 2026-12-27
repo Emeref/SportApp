@@ -20,7 +20,7 @@ object TextsWearPT : WearTexts {
     override val STATS_PERIOD_7_DAYS = "Últimos 7 dias"
     override val STATS_PERIOD_30_DAYS = "Últimos 30 dias"
     override val STATS_PERIOD_YEAR = "Último ano"
-    override fun statsPeriodCustom(days: Int) = "Últimos $days dias"
+    override fun statsPeriodCustom(days: Int) = if (days == 1) "Último dia" else "Últimos $days dias"
 
     override val STATS_WIDGET_COUNT = "Número de atividades"
     override val STATS_WIDGET_DISTANCE_GPS = "Distância (GPS)"
@@ -39,7 +39,7 @@ object TextsWearPT : WearTexts {
     override val SETTINGS_HEALTH_DATA = "Dados de saúde"
     override val SETTINGS_SCREEN = "Ecrã"
     override val SETTINGS_SCREEN_ALWAYS_ON = "Sempre ligado"
-    override val SETTINGS_SCREEN_AMBIENT = "Modo Ambiente"
+    override val SETTINGS_SCREEN_AMBIENT = "Modo ambiente"
     override val SETTINGS_SCREEN_AUTO = "Modo automático"
     override val SETTINGS_CLOCK_COLOR = "Cor do relógio"
     override val SETTINGS_SCREEN_BEHAVIOR_TITLE = "Comportamento do ecrã"
@@ -53,8 +53,8 @@ object TextsWearPT : WearTexts {
     override val COLOR_YELLOW = "Amarelo"
     override val COLOR_BLUE = "Azul"
     override val COLOR_BLACK = "Preto"
-    override val COLOR_NONE = "Nenhum"
-    override val COLOR_CUSTOM = "Personalizado"
+    override val COLOR_NONE = "Nenhuma"
+    override val COLOR_CUSTOM = "Personalizada"
 
     // Health Data
     override val HEALTH_GENDER = "Género"
@@ -70,7 +70,7 @@ object TextsWearPT : WearTexts {
     override val GENDER_MALE = "Masculino"
     override val GENDER_FEMALE = "Feminino"
 
-    override fun healthAgeValue(age: Int) = "$age anos"
+    override fun healthAgeValue(age: Int) = if (age == 1) "1 ano" else "$age anos"
     override fun healthWeightValue(weight: Double) = if (weight == weight.toInt().toDouble()) "${weight.toInt()} kg" else String.format(Locale.US, "%.1f kg", weight)
     override fun healthHeightValue(height: Double) = if (height == height.toInt().toDouble()) "${height.toInt()} cm" else String.format(Locale.US, "%.1f cm", height)
     override fun healthStepLengthValue(length: Int) = "$length cm"
@@ -95,7 +95,7 @@ object TextsWearPT : WearTexts {
     override val WORKOUT_LABEL_STEPS = "Passos"
     override val WORKOUT_LABEL_DISTANCE = "Distância"
     override val WORKOUT_LABEL_SPEED = "Velocidade"
-    override val WORKOUT_LABEL_HR = "Pulsatilidade"
+    override val WORKOUT_LABEL_HR = "Freq. cardíaca"
     override val WORKOUT_LABEL_PRESSURE = "Pressão"
     override val WORKOUT_LABEL_ALTITUDE = "Altitude"
 
@@ -173,15 +173,16 @@ object TextsWearPT : WearTexts {
     override val STATS_WIDGET_MAX_AVG_CADENCE = "Maior cadência média"
     override val STATS_WIDGET_MAX_AVG_SPEED = "Maior velocidade média"
     override val RECOVERY_PAUSED_TITLE = "Treino em pausa"
-    override val RECOVERY_PAUSED_SUBTITLE = "Retomar ou concluir e salvar?"
+    override val RECOVERY_PAUSED_SUBTITLE = "Retomar ou terminar e guardar?"
 
     // Permissions
     override val PERM_DENIED_TITLE = "Sem permissões"
     override val PERM_DENIED_DESC = "Necessário para sensores"
     override val PERM_REQUEST_BTN = "Conceder"
     override val PERM_OPEN_SETTINGS = "Definições"
-    override val PERM_CONTINUE_WITHOUT = "Continuar sem"
+    override val PERM_CONTINUE_WITHOUT = "Continuar mesmo assim"
     override val PERM_LABEL_LOCATION = "GPS"
-    override val PERM_LABEL_BODY_SENSORS = "Pulso"
+    override val PERM_LABEL_BODY_SENSORS = "Freq. cardíaca"
     override val PERM_LABEL_ACTIVITY_RECOGNITION = "Passos"
+    override val SETTINGS_VERSION = "Versão"
 }

@@ -423,7 +423,7 @@ fun LiveTrackingScreen(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(16.dp),
-                            color = Color.White.copy(alpha = 0.9f),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
                             shape = RoundedCornerShape(24.dp)
                         ) {
                             Row(

@@ -550,6 +550,7 @@ interface MobileTexts {
     val PERM_OPEN_SETTINGS: String
     val PERM_CONTINUE_WITHOUT_MAP: String
     val DEF_MAP_PHONE_ONLY_NOTE: String
+    val SETTINGS_VERSION: String
 }
 
 val LocalMobileTexts = staticCompositionLocalOf<MobileTexts> {

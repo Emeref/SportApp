@@ -1,13 +1,15 @@
 package com.example.sportapp.presentation.stats
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.example.sportapp.LocalMobileTexts
+import com.example.sportapp.TextsMobilePL
 import com.example.sportapp.data.db.WorkoutEntity
 import com.example.sportapp.presentation.settings.WidgetItem
 import com.patrykandpatrick.vico.core.entry.ChartEntryModelProducer
 import org.junit.Rule
 import org.junit.Test
-import java.util.*
 
 class OverallStatsScreenTest {
 
@@ -20,45 +22,58 @@ class OverallStatsScreenTest {
     )
 
     @Test
-    fun overallStatsContent_showsNoDataMessage_whenStatsAreEmpty() {
+    fun overallStatsContent_hidesNoDataMessage_whenStatsAreEmpty() {
         composeTestRule.setContent {
-            OverallStatsContent(
-                stats = emptyMap(),
-                widgets = sampleWidgets,
-                activityTypes = emptyList(),
-                selectedType = null,
-                startDate = null,
-                endDate = null,
-                chartProducers = emptyMap(),
-                getMaxValueForWidget = { 0.0 },
-                onTypeSelected = {},
-                onDateRangeSelected = { _, _ -> },
-                onNavigateBack = {},
-                onNavigateToOptions = {}
-            )
+            CompositionLocalProvider(LocalMobileTexts provides TextsMobilePL) {
+                OverallStatsContent(
+                    stats = emptyMap(),
+                    widgets = sampleWidgets,
+                    charts = sampleWidgets,
+                    activityTypes = emptyList(),
+                    selectedTypes = null,
+                    startDate = null,
+                    endDate = null,
+                    chartProducers = emptyMap(),
+                    chartMaxValues = emptyMap(),
+                    activeIconTier = 0,
+                    onTypeToggle = {},
+                    onToggleAllTypes = {},
+                    onDateRangeSelected = { _, _ -> },
+                    onNavigateBack = {},
+                    onNavigateToOptions = {}
+                )
+            }
         }
+
+        composeTestRule.onNodeWithText(TextsMobilePL.STATS_ALL_TYPES).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TextsMobilePL.STATS_NO_DATA).assertDoesNotExist()
     }
 
     @Test
     fun overallStatsContent_showsEmptyDataMessage_whenRawDataIsEmpty() {
         composeTestRule.setContent {
-            OverallStatsContent(
-                stats = mapOf("raw_data" to emptyList<WorkoutEntity>()),
-                widgets = sampleWidgets,
-                activityTypes = emptyList(),
-                selectedType = null,
-                startDate = null,
-                endDate = null,
-                chartProducers = emptyMap(),
-                getMaxValueForWidget = { 0.0 },
-                onTypeSelected = {},
-                onDateRangeSelected = { _, _ -> },
-                onNavigateBack = {},
-                onNavigateToOptions = {}
-            )
+            CompositionLocalProvider(LocalMobileTexts provides TextsMobilePL) {
+                OverallStatsContent(
+                    stats = mapOf("raw_data" to emptyList<WorkoutEntity>()),
+                    widgets = sampleWidgets,
+                    charts = sampleWidgets,
+                    activityTypes = emptyList(),
+                    selectedTypes = null,
+                    startDate = null,
+                    endDate = null,
+                    chartProducers = emptyMap(),
+                    chartMaxValues = emptyMap(),
+                    activeIconTier = 0,
+                    onTypeToggle = {},
+                    onToggleAllTypes = {},
+                    onDateRangeSelected = { _, _ -> },
+                    onNavigateBack = {},
+                    onNavigateToOptions = {}
+                )
+            }
         }
 
-        composeTestRule.onNodeWithText("Brak danych do wyświetlenia wykresów.").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TextsMobilePL.STATS_NO_DATA).assertIsDisplayed()
     }
 
     @Test
@@ -85,45 +100,55 @@ class OverallStatsScreenTest {
         val producers = mapOf("calories" to ChartEntryModelProducer())
 
         composeTestRule.setContent {
-            OverallStatsContent(
-                stats = mapOf("raw_data" to testRawData),
-                widgets = sampleWidgets,
-                activityTypes = listOf("Bieganie"),
-                selectedType = null,
-                startDate = null,
-                endDate = null,
-                chartProducers = producers,
-                getMaxValueForWidget = { 200.0 },
-                onTypeSelected = {},
-                onDateRangeSelected = { _, _ -> },
-                onNavigateBack = {},
-                onNavigateToOptions = {}
-            )
+            CompositionLocalProvider(LocalMobileTexts provides TextsMobilePL) {
+                OverallStatsContent(
+                    stats = mapOf("raw_data" to testRawData),
+                    widgets = sampleWidgets,
+                    charts = sampleWidgets,
+                    activityTypes = listOf("Bieganie"),
+                    selectedTypes = null,
+                    startDate = null,
+                    endDate = null,
+                    chartProducers = producers,
+                    chartMaxValues = mapOf("calories" to 200.0),
+                    activeIconTier = 0,
+                    onTypeToggle = {},
+                    onToggleAllTypes = {},
+                    onDateRangeSelected = { _, _ -> },
+                    onNavigateBack = {},
+                    onNavigateToOptions = {}
+                )
+            }
         }
 
-        composeTestRule.onNodeWithText("Wykresy trendów").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Kalorie").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TextsMobilePL.STATS_TREND_CHARTS).assertIsDisplayed()
+        composeTestRule.onAllNodesWithText(TextsMobilePL.WIDGET_CALORIES).onFirst().assertIsDisplayed()
     }
 
     @Test
     fun filterSection_displaysSelectedType() {
         val selectedType = "Rower"
-        
+
         composeTestRule.setContent {
-            OverallStatsContent(
-                stats = emptyMap(),
-                widgets = emptyList(),
-                activityTypes = listOf("Rower", "Spacer"),
-                selectedType = selectedType,
-                startDate = null,
-                endDate = null,
-                chartProducers = emptyMap(),
-                getMaxValueForWidget = { 0.0 },
-                onTypeSelected = {},
-                onDateRangeSelected = { _, _ -> },
-                onNavigateBack = {},
-                onNavigateToOptions = {}
-            )
+            CompositionLocalProvider(LocalMobileTexts provides TextsMobilePL) {
+                OverallStatsContent(
+                    stats = emptyMap(),
+                    widgets = emptyList(),
+                    charts = emptyList(),
+                    activityTypes = listOf("Rower", "Spacer"),
+                    selectedTypes = setOf(selectedType),
+                    startDate = null,
+                    endDate = null,
+                    chartProducers = emptyMap(),
+                    chartMaxValues = emptyMap(),
+                    activeIconTier = 0,
+                    onTypeToggle = {},
+                    onToggleAllTypes = {},
+                    onDateRangeSelected = { _, _ -> },
+                    onNavigateBack = {},
+                    onNavigateToOptions = {}
+                )
+            }
         }
 
         composeTestRule.onNodeWithText(selectedType).assertIsDisplayed()

@@ -183,6 +183,7 @@ interface WearTexts {
     val PERM_LABEL_LOCATION: String
     val PERM_LABEL_BODY_SENSORS: String
     val PERM_LABEL_ACTIVITY_RECOGNITION: String
+    val SETTINGS_VERSION: String
 }
 
 val LocalWearTexts = staticCompositionLocalOf<WearTexts> {

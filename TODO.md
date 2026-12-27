@@ -171,10 +171,11 @@ Co ma się dziać:
 - [x] Dane ze sportu maja sie zapisywac w bazie.
 - [x] Upewnic se ze puls jest sczytywany.
 - [ ] Wybór celu na mapie z pokazywaniem czasu dojazdu.
+- [ ] **Wykresy na żywo podczas aktywności (tylko `:mobile`)**: Przesunięcie palcem w lewo od głównego ekranu aktywności (`LiveTrackingScreen`) wyświetla wykres tętna (oraz inne wykresy zdefiniowane dla danego sportu) dla danych zebranych od startu sesji do bieżącego momentu (z użyciem `LttbDownsampler` i Vico; bez zmian na `:wear`).
 
 
 ## PRIORYTETY
-1. **Aktywność na komórce** - PRIORYTET: BARDZO WYSOKI - Implementacja startu i śledzenia treningu bezpośrednio z telefonu.
+1. **Aktywność na komórce** - PRIORYTET: BARDZO WYSOKI - Implementacja startu i śledzenia treningu bezpośrednio z telefonu (w tym wykresy na żywo po swipe w lewo z `LiveTrackingScreen`).
 2. **Sprawdź działanie aplikacji na 'pauzie'** - PRIORYTET: WYSOKI - Dokładna weryfikacja zliczania danych (kroki/dystans) podczas wstrzymania treningu.
 3. **Integracja z Google Drive** - PRIORYTET: ŚREDNI - Backup danych w chmurze (historyczne treningi i ustawienia).
 4. ~~**Optymalizacja wykresów (LTTB)**~~ - ZREALIZOWANE w Sekcji 5 audytu (LTTB do 500 pkt + iteracyjny Douglas-Peucker + `O(N)` Best 1km).

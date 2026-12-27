@@ -7,7 +7,7 @@ object TextsWearPL : WearTexts {
     override val MENU_SPORT = "Sport"
     override val MENU_STATISTICS = "Statystyki"
     override val MENU_SETTINGS = "Ustawienia"
-    override val APP_LOGO_DESC = "SportApp Logo"
+    override val APP_LOGO_DESC = "Logo SportApp"
 
     // Choose Sport
     override val CHOOSE_SPORT_TITLE = "Wybierz sport"
@@ -20,7 +20,7 @@ object TextsWearPL : WearTexts {
     override val STATS_PERIOD_7_DAYS = "Ostatnie 7 dni"
     override val STATS_PERIOD_30_DAYS = "Ostatnie 30 dni"
     override val STATS_PERIOD_YEAR = "Ostatni rok"
-    override fun statsPeriodCustom(days: Int) = "Ostatnie $days dni"
+    override fun statsPeriodCustom(days: Int) = if (days == 1) "Ostatni 1 dzień" else "Ostatnie $days dni"
 
     override val STATS_WIDGET_COUNT = "Liczba aktywności"
     override val STATS_WIDGET_DISTANCE_GPS = "Dystans (GPS)"
@@ -70,7 +70,11 @@ object TextsWearPL : WearTexts {
     override val GENDER_MALE = "Mężczyzna"
     override val GENDER_FEMALE = "Kobieta"
     
-    override fun healthAgeValue(age: Int) = "$age lat"
+    override fun healthAgeValue(age: Int) = when {
+        age == 1 -> "$age rok"
+        age % 10 in 2..4 && age % 100 !in 12..14 -> "$age lata"
+        else -> "$age lat"
+    }
     override fun healthWeightValue(weight: Double) = if (weight == weight.toInt().toDouble()) "${weight.toInt()} kg" else String.format(Locale.US, "%.1f kg", weight)
     override fun healthHeightValue(height: Double) = if (height == height.toInt().toDouble()) "${height.toInt()} cm" else String.format(Locale.US, "%.1f cm", height)
     override fun healthStepLengthValue(length: Int) = "$length cm"
@@ -111,7 +115,7 @@ object TextsWearPL : WearTexts {
     override val SENSOR_DISTANCE_GPS = "Dystans"
     override val SENSOR_ALTITUDE = "Wysokość"
     override val SENSOR_TOTAL_ASCENT = "W sumie w górę"
-    override val SENSOR_TOTAL_DESCENT = "W sumie do dołu"
+    override val SENSOR_TOTAL_DESCENT = "W sumie w dół"
     override val SENSOR_PRESSURE = "Ciśnienie atm."
     override val SENSOR_MAP = "Dane lokalizacji"
 
@@ -137,7 +141,7 @@ object TextsWearPL : WearTexts {
     override val SUMMARY_DISTANCE_STEPS = "Dystans (kroki)"
     override val SUMMARY_STEPS = "Kroki"
     override val SUMMARY_TOTAL_ASCENT = "W sumie w górę"
-    override val SUMMARY_TOTAL_DESCENT = "W sumie do dołu"
+    override val SUMMARY_TOTAL_DESCENT = "W sumie w dół"
     override val SUMMARY_CALORIES = "Kalorie"
 
     // General
@@ -169,7 +173,7 @@ object TextsWearPL : WearTexts {
     override val STATS_WIDGET_MAX_ELEVATION_GAIN = "Największa suma przewyższeń"
     override val STATS_WIDGET_MAX_DISTANCE = "Największy dystans"
     override val STATS_WIDGET_MAX_DURATION = "Najdłuższy czas trwania"
-    override val STATS_WIDGET_MAX_CALORIES = "Maksymalne spalanie kalorii"
+    override val STATS_WIDGET_MAX_CALORIES = "Najwięcej spalonych kalorii"
     override val STATS_WIDGET_MAX_AVG_CADENCE = "Największa średnia kadencja"
     override val STATS_WIDGET_MAX_AVG_SPEED = "Największa średnia prędkość"
     override val RECOVERY_PAUSED_TITLE = "Wstrzymany trening"
@@ -180,8 +184,9 @@ object TextsWearPL : WearTexts {
     override val PERM_DENIED_DESC = "Wymagane dla czujników"
     override val PERM_REQUEST_BTN = "Nadaj uprawnienia"
     override val PERM_OPEN_SETTINGS = "Ustawienia"
-    override val PERM_CONTINUE_WITHOUT = "Kontynuuj bez"
+    override val PERM_CONTINUE_WITHOUT = "Kontynuuj mimo to"
     override val PERM_LABEL_LOCATION = "GPS"
     override val PERM_LABEL_BODY_SENSORS = "Tętno"
     override val PERM_LABEL_ACTIVITY_RECOGNITION = "Kroki"
+    override val SETTINGS_VERSION = "Wersja"
 }

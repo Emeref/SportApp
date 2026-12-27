@@ -277,7 +277,11 @@ fun HealthDataScreen(
                 value = maxHRText,
                 onValueChange = { if (it.all { c -> c.isDigit() }) maxHRText = it },
                 label = { Text(texts.HEALTH_MAX_HR) },
-                supportingText = { Text(texts.HEALTH_MAX_HR_DESC) },
+                supportingText = if (texts.HEALTH_MAX_HR_DESC.isNotBlank() && texts.HEALTH_MAX_HR_DESC != texts.HEALTH_MAX_HR) {
+                    { Text(texts.HEALTH_MAX_HR_DESC) }
+                } else {
+                    null
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth()
             )

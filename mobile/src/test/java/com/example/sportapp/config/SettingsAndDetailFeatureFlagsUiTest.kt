@@ -314,4 +314,34 @@ class SettingsAndDetailFeatureFlagsUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText(TextsMobilePL.ACTIVITY_COMPARE).assertDoesNotExist()
     }
+
+    @Test
+    fun `SettingsScreen displays app version below logos`() {
+        org.junit.Assert.assertEquals("0.1.0", com.example.sportapp.BuildConfig.VERSION_NAME)
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalMobileTexts provides TextsMobilePL,
+                LocalFeatureFlags provides AppFeatureFlags()
+            ) {
+                SettingsScreen(
+                    initialState = MobileSettingsState(),
+                    onSave = {},
+                    onCancel = {},
+                    onNavigateToWidgetSelection = {},
+                    onNavigateToWatchWidgetSelection = {},
+                    onNavigateToDefinitions = {},
+                    onNavigateToHealthData = {},
+                    onNavigateToLanguageSelection = {},
+                    onNavigateToSync = {},
+                    onNavigateToStrava = {},
+                    onNavigateToSupport = {}
+                )
+            }
+        }
+
+        val expectedVersionLabel = "${TextsMobilePL.SETTINGS_VERSION} ${com.example.sportapp.BuildConfig.VERSION_NAME}"
+        composeTestRule.onNodeWithText(expectedVersionLabel)
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
 }

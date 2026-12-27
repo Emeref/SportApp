@@ -20,7 +20,7 @@ object TextsWearFR : WearTexts {
     override val STATS_PERIOD_7_DAYS = "7 derniers jours"
     override val STATS_PERIOD_30_DAYS = "30 derniers jours"
     override val STATS_PERIOD_YEAR = "Dernière année"
-    override fun statsPeriodCustom(days: Int) = "$days derniers jours"
+    override fun statsPeriodCustom(days: Int) = if (days == 1) "Dernier jour" else "$days derniers jours"
 
     override val STATS_WIDGET_COUNT = "Nombre d'activités"
     override val STATS_WIDGET_DISTANCE_GPS = "Distance (GPS)"
@@ -39,7 +39,7 @@ object TextsWearFR : WearTexts {
     override val SETTINGS_HEALTH_DATA = "Données de santé"
     override val SETTINGS_SCREEN = "Écran"
     override val SETTINGS_SCREEN_ALWAYS_ON = "Toujours activé"
-    override val SETTINGS_SCREEN_AMBIENT = "Mode Ambiant"
+    override val SETTINGS_SCREEN_AMBIENT = "Mode ambiant"
     override val SETTINGS_SCREEN_AUTO = "Mode automatique"
     override val SETTINGS_CLOCK_COLOR = "Couleur de l'horloge"
     override val SETTINGS_SCREEN_BEHAVIOR_TITLE = "Comportement de l'écran"
@@ -70,7 +70,7 @@ object TextsWearFR : WearTexts {
     override val GENDER_MALE = "Homme"
     override val GENDER_FEMALE = "Femme"
 
-    override fun healthAgeValue(age: Int) = "$age ans"
+    override fun healthAgeValue(age: Int) = if (age == 1) "1 an" else "$age ans"
     override fun healthWeightValue(weight: Double) = if (weight == weight.toInt().toDouble()) "${weight.toInt()} kg" else String.format(Locale.US, "%.1f kg", weight)
     override fun healthHeightValue(height: Double) = if (height == height.toInt().toDouble()) "${height.toInt()} cm" else String.format(Locale.US, "%.1f cm", height)
     override fun healthStepLengthValue(length: Int) = "$length cm"
@@ -95,7 +95,7 @@ object TextsWearFR : WearTexts {
     override val WORKOUT_LABEL_STEPS = "Pas"
     override val WORKOUT_LABEL_DISTANCE = "Distance"
     override val WORKOUT_LABEL_SPEED = "Vitesse"
-    override val WORKOUT_LABEL_HR = "Pulsations"
+    override val WORKOUT_LABEL_HR = "Fréquence cardiaque"
     override val WORKOUT_LABEL_PRESSURE = "Pression"
     override val WORKOUT_LABEL_ALTITUDE = "Altitude"
 
@@ -169,7 +169,7 @@ object TextsWearFR : WearTexts {
     override val STATS_WIDGET_MAX_ELEVATION_GAIN = "Dénivelé positif max"
     override val STATS_WIDGET_MAX_DISTANCE = "Plus grande distance"
     override val STATS_WIDGET_MAX_DURATION = "Plus longue durée"
-    override val STATS_WIDGET_MAX_CALORIES = "Brûlage calorique max"
+    override val STATS_WIDGET_MAX_CALORIES = "Calories brûlées max"
     override val STATS_WIDGET_MAX_AVG_CADENCE = "Cadence moyenne max"
     override val STATS_WIDGET_MAX_AVG_SPEED = "Vitesse moyenne max"
     override val RECOVERY_PAUSED_TITLE = "Entraînement en pause"
@@ -177,11 +177,12 @@ object TextsWearFR : WearTexts {
 
     // Permissions
     override val PERM_DENIED_TITLE = "Autorisations manquantes"
-    override val PERM_DENIED_DESC = "Requis pour capteurs"
+    override val PERM_DENIED_DESC = "Requis pour les capteurs"
     override val PERM_REQUEST_BTN = "Autoriser"
     override val PERM_OPEN_SETTINGS = "Paramètres"
-    override val PERM_CONTINUE_WITHOUT = "Continuer sans"
+    override val PERM_CONTINUE_WITHOUT = "Continuer quand même"
     override val PERM_LABEL_LOCATION = "GPS"
     override val PERM_LABEL_BODY_SENSORS = "Pouls"
     override val PERM_LABEL_ACTIVITY_RECOGNITION = "Pas"
+    override val SETTINGS_VERSION = "Version"
 }

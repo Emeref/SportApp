@@ -127,7 +127,7 @@ fun ActivityTrimScreen(
 
                 Box(modifier = Modifier.height(250.dp)) {
                     CommonChartSection(
-                        title = "${texts.DETAIL_HEART_RATE} (${texts.UNIT_BPM})",
+                        title = texts.DETAIL_HEART_RATE,
                         producer = hrProducer,
                         unit = texts.UNIT_BPM,
                         detailTimes = points.map { it.time },

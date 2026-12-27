@@ -1,8 +1,10 @@
 package com.example.sportapp.presentation.livetracking
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.*
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Binder
@@ -11,6 +13,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.example.sportapp.MainActivity
 import com.example.sportapp.R
 import com.example.sportapp.data.db.LiveLocationDao
@@ -60,19 +63,63 @@ class LiveTrackingService : Service() {
         createNotificationChannel()
     }
 
+    private fun hasLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // GWARANCJA: Zawsze wywołujemy startForeground jako pierwszą operację w onStartCommand.
-        // To zapobiega błędowi "ForegroundServiceDidNotStartInTimeException", 
-        // nawet jeśli zaraz potem nastąpi stopSelf().
-        val notification = createNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        if (intent == null) {
+            Log.w("LiveTrackingService", "Restarted with null intent — stopping safely")
+            pauseTracking()
+            serviceRunning = false
+            stopSelf()
+            return START_NOT_STICKY
         }
 
-        when (intent?.action) {
-            ACTION_STOP -> stopTracking()
+        if (intent.action == ACTION_STOP) {
+            stopTracking()
+            return START_NOT_STICKY
+        }
+
+        if (!hasLocationPermission()) {
+            Log.w("LiveTrackingService", "Missing location permission — cannot start foreground location service")
+            pauseTracking()
+            serviceRunning = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val notification = createNotification()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: SecurityException) {
+            Log.e("LiveTrackingService", "SecurityException starting foreground location service", e)
+            pauseTracking()
+            serviceRunning = false
+            stopSelf()
+            return START_NOT_STICKY
+        } catch (e: IllegalStateException) {
+            // Covers ForegroundServiceStartNotAllowedException on API 31+
+            Log.e("LiveTrackingService", "IllegalStateException starting foreground location service", e)
+            pauseTracking()
+            serviceRunning = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        when (intent.action) {
             ACTION_PAUSE -> {
                 serviceRunning = true
                 pauseTracking()
@@ -83,10 +130,10 @@ class LiveTrackingService : Service() {
             }
             else -> {
                 serviceRunning = true
-                val sessionStartTime = intent?.getLongExtra(EXTRA_SESSION_START_TIME, 0L) ?: 0L
+                val sessionStartTime = intent.getLongExtra(EXTRA_SESSION_START_TIME, 0L)
                 val cleanupCutoff = when {
                     sessionStartTime > 0L -> sessionStartTime
-                    !isTracking && intent?.action == ACTION_START -> System.currentTimeMillis()
+                    !isTracking && intent.action == ACTION_START -> System.currentTimeMillis()
                     else -> 0L
                 }
                 if (cleanupCutoff > 0L) {
@@ -97,7 +144,7 @@ class LiveTrackingService : Service() {
                 startTrackingInternal()
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     @SuppressLint("MissingPermission")
@@ -125,6 +172,8 @@ class LiveTrackingService : Service() {
             )
         } catch (e: Exception) {
             Log.e("LiveTrackingService", "Error requesting location updates", e)
+            locationCallback = null
+            isTracking = false
         }
     }
 
