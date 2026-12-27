@@ -47,6 +47,7 @@ class LiveTrackingViewModel @Inject constructor(
     private val messageClient by lazy { Wearable.getMessageClient(context) }
     private var liveSubscriptionJob: Job? = null
     @Volatile private var subscribedNodeIds: List<String> = emptyList()
+    @Volatile private var isScreenVisible = false
 
     private val _currentLocation = MutableStateFlow<Location?>(null)
     val currentLocation = _currentLocation.asStateFlow()
@@ -140,8 +141,7 @@ class LiveTrackingViewModel @Inject constructor(
             }.collect { currentWorkout ->
                 if (currentWorkout?.isFinished == true && !_isFinished.value) {
                     Log.d("LiveTrackingVM", "Detected current workout finished in DB, stopping service")
-                    _isFinished.value = true
-                    stopTrackingService()
+                    markSessionFinished()
                 }
             }
         }
@@ -251,8 +251,7 @@ class LiveTrackingViewModel @Inject constructor(
         super.onCleared()
         dataClient.removeListener(this)
         messageClient.removeListener(this)
-        liveSubscriptionJob?.cancel()
-        sendUnsubscribe()
+        stopLiveSubscription()
         // NIE zatrzymujemy serwisu tutaj, bo chcemy śledzić dalej po wyjściu z ekranu
     }
 
@@ -261,21 +260,38 @@ class LiveTrackingViewModel @Inject constructor(
      * `/live_metrics` wyłącznie do subskrybentów, więc przy zgaszonym ekranie telefonu BT śpi (B6).
      */
     fun setScreenVisible(visible: Boolean) {
+        isScreenVisible = visible
         if (visible) {
+            if (_isFinished.value) return
             if (liveSubscriptionJob?.isActive == true) return
             liveSubscriptionJob = viewModelScope.launch {
                 var requestBackfill = true
-                while (isActive) {
+                while (isActive && !_isFinished.value) {
                     sendSubscribe(requestBackfill)
                     requestBackfill = false
                     delay(LiveSessionProtocol.SUBSCRIPTION_RENEW_INTERVAL_MS)
                 }
             }
         } else {
-            liveSubscriptionJob?.cancel()
-            liveSubscriptionJob = null
-            sendUnsubscribe()
+            stopLiveSubscription()
         }
+    }
+
+    private fun stopLiveSubscription() {
+        if (liveSubscriptionJob == null && subscribedNodeIds.isEmpty()) return
+        liveSubscriptionJob?.cancel()
+        liveSubscriptionJob = null
+        sendUnsubscribe()
+    }
+
+    private fun markSessionFinished() {
+        val wasFinished = _isFinished.value
+        _isFinished.value = true
+        _isPaused.value = false
+        if (!wasFinished) {
+            stopTrackingService()
+        }
+        stopLiveSubscription()
     }
 
     private suspend fun sendSubscribe(requestBackfill: Boolean) {
@@ -359,9 +375,7 @@ class LiveTrackingViewModel @Inject constructor(
         payload.status?.let { merged["status"] = it }
         _sensorData.value = merged
         if (payload.status == LiveSessionProtocol.STATUS_FINISHED) {
-            _isFinished.value = true
-            _isPaused.value = false
-            stopTrackingService()
+            markSessionFinished()
         }
         applyDurationAndStatus(payload.duration, payload.status, payload.timestamp)
     }
@@ -404,9 +418,7 @@ class LiveTrackingViewModel @Inject constructor(
                 }
             }
             LiveSessionProtocol.STATUS_FINISHED -> {
-                _isFinished.value = true
-                _isPaused.value = false
-                stopTrackingService()
+                markSessionFinished()
             }
         }
     }
@@ -423,7 +435,7 @@ class LiveTrackingViewModel @Inject constructor(
         }
     }
 
-    private fun processDataMap(dataMap: DataMap) {
+    internal fun processDataMap(dataMap: DataMap) {
         val stateTimestamp = dataMap.getLong("timestamp", 0L)
         val incomingStatus = dataMap.getString("status")
         val isFinishedOnWatch = dataMap.getBoolean("isFinished", false) ||
@@ -456,7 +468,14 @@ class LiveTrackingViewModel @Inject constructor(
         
         if (incomingStartTime != 0L && _sessionStartTime.value != incomingStartTime) {
             _sessionStartTime.value = incomingStartTime
-            _isFinished.value = isFinishedOnWatch
+            if (isFinishedOnWatch) {
+                markSessionFinished()
+            } else {
+                _isFinished.value = false
+                if (isScreenVisible) {
+                    setScreenVisible(true)
+                }
+            }
             if (!isFinishedOnWatch && incomingStatus != "PAUSED") {
                 when (resolvePhoneGpsStartDecision(_activeDefinition.value, incomingDefId)) {
                     PhoneGpsStartDecision.START -> {
@@ -480,9 +499,7 @@ class LiveTrackingViewModel @Inject constructor(
         }
 
         if (isFinishedOnWatch && !_isFinished.value) {
-            _isFinished.value = true
-            _isPaused.value = false
-            stopTrackingService()
+            markSessionFinished()
         }
 
         applyDurationAndStatus(

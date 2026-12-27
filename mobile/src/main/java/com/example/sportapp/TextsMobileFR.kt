@@ -29,10 +29,15 @@ object TextsMobileFR : MobileTexts {
 
     override fun homeResultsToday() = "Résultats d'aujourd'hui :"
     override fun homeResultsWeek() = "Résultats de la semaine :"
+    internal fun formatFrenchMonthResults(monthName: String): String {
+        val prefix = if (monthName.firstOrNull()?.lowercaseChar() in listOf('a', 'e', 'é', 'è', 'ê', 'i', 'o', 'u', 'y', 'h')) "d'" else "de "
+        return "Résultats $prefix$monthName :"
+    }
+
     override fun homeResultsMonth(): String {
         val monthName =
-            Calendar.getInstance().getDisplayName(Calendar.MONTH, Calendar.LONG, Locale("fr", "FR"))
-        return "Résultats de $monthName :"
+            Calendar.getInstance().getDisplayName(Calendar.MONTH, Calendar.LONG, Locale("fr", "FR")) ?: ""
+        return formatFrenchMonthResults(monthName)
     }
 
     override fun homeResultsYear() = "Résultats de cette année :"
@@ -88,7 +93,7 @@ object TextsMobileFR : MobileTexts {
     override val HC_STATUS_NOT_INSTALLED = "Non installé"
     override val HC_INSTALL = "Installer"
     override val HC_SYNC_HEALTH_DATA = "Synchroniser avec Health Connect"
-    override val HC_SYNC_WORKOUTS = "Importer entraînements de Health Connect"
+    override val HC_SYNC_WORKOUTS = "Importer les entraînements de Health Connect"
     override val HC_SYNC_CONFIRM_TITLE = "Synchronisation des données"
     override val HC_SYNC_CONFIRM_DESC =
         "Voulez-vous mettre à jour votre profil avec les données de Health Connect ?"
@@ -105,15 +110,15 @@ object TextsMobileFR : MobileTexts {
     }
 
     // Stage 3 - Import Workouts
-    override val HC_IMPORT_TITLE = "Importer entraînements"
+    override val HC_IMPORT_TITLE = "Importer des entraînements"
     override val HC_IMPORT_ALREADY_IMPORTED = "Déjà importé"
     override val HC_IMPORT_EMPTY =
         "Aucun entraînement trouvé dans Health Connect cette dernière semaine."
     override val HC_IMPORT_CONFIRM_DESC_PLURAL =
         "Voulez-vous vraiment importer les entraînements sélectionnés ?"
     override val HC_IMPORT_SELECT_ALL = "Tout sélectionner"
-    override fun hcImportSelected(count: Int) = "Importer sélectionnés ($count)"
-    override fun hcImportConfirmDesc(count: Int) = "Voulez-vous importer $count entraînements ?"
+    override fun hcImportSelected(count: Int) = "Importer la sélection ($count)"
+    override fun hcImportConfirmDesc(count: Int) = if (count == 1) "Voulez-vous importer 1 entraînement ?" else "Voulez-vous importer $count entraînements ?"
     override fun hcImportProgress(current: Int, total: Int) =
         "Importation de $current/$total entraînements..."
 
@@ -160,7 +165,7 @@ object TextsMobileFR : MobileTexts {
     override val HEALTH_HEIGHT_CM = "Taille (cm)"
     override val HEALTH_RESTING_HR = "Fréquence cardiaque au repos"
     override val HEALTH_MAX_HR = "Fréquence cardiaque maximale"
-    override val HEALTH_MAX_HR_DESC = "Fréquence cardiaque maximale"
+    override val HEALTH_MAX_HR_DESC = "Ex. : 220 − âge (pour les zones de FC)"
     override val HEALTH_STEP_LENGTH = "Longueur de foulée"
     override val HEALTH_STEP_LENGTH_CM = "Longueur de foulée (cm)"
     override val HEALTH_VO2_MAX = "VO2 Max"
@@ -174,7 +179,7 @@ object TextsMobileFR : MobileTexts {
     override val ACTIVITY_TRIM = "Rogner"
     override val ACTIVITY_DETAIL = "Détails"
     override val ACTIVITY_EDIT = "Modifier"
-    override val ACTIVITY_IMPORT_GPX = "Importer GPX"
+    override val ACTIVITY_IMPORT_GPX = "Importer une activité (GPX/SAE)"
     override val ACTIVITY_EXPORT_GPX = "Exporter GPX"
     override val ACTIVITY_CHART_SETTINGS = "Paramètres des graphiques"
     override val ACTIVITY_FILTERS = "Filtres"
@@ -203,8 +208,8 @@ object TextsMobileFR : MobileTexts {
     override val ACTIVITY_SHARE_TITLE = "Partager l'entraînement"
     override val ACTIVITY_OK = "OK"
     override val ACTIVITY_CONFIRM_DELETE_TITLE = "Supprimer les activités"
-    override val ACTIVITY_ALL = "Toutes"
-    override val ACTIVITY_NONE = "Aucune"
+    override val ACTIVITY_ALL = "Tous"
+    override val ACTIVITY_NONE = "Aucun"
 
     // New Export/Import SAE
     override val ACTIVITY_EXPORT_SAE = "Exporter SAE"
@@ -278,7 +283,7 @@ object TextsMobileFR : MobileTexts {
     override val DEF_NAME = "Nom"
     override val DEF_ICON = "Icône"
     override val DEF_SENSORS = "Capteurs"
-    override val DEF_LIST_TITLE = "Définition d'activité"
+    override val DEF_LIST_TITLE = "Définitions d'activité"
     override val DEF_SENSORS_DESC = "Gérer la liste des sports et capteurs"
     override val DEF_RECORDING = "Enregistrement"
     override val DEF_SELECT_ICON = "Choisir l'icône"
@@ -424,13 +429,13 @@ object TextsMobileFR : MobileTexts {
     override val WIDGET_MAX_ELEVATION_GAIN = "Gain d'élévation max"
     override val WIDGET_MAX_DISTANCE = "Plus grande distance"
     override val WIDGET_MAX_DURATION = "Plus longue durée"
-    override val WIDGET_MAX_CALORIES = "Plus de calories"
+    override val WIDGET_MAX_CALORIES = "Max calories"
     override val WIDGET_MAX_AVG_CADENCE = "Cadence moy. la plus haute"
     override val WIDGET_MAX_AVG_SPEED = "Vitesse moy. la plus haute"
     override val WIDGET_DURATION = "Durée"
     override val WIDGET_MAX_BPM = "FC maximale"
     override val WIDGET_TOTAL_CALORIES = "Calories brûlées"
-    override val WIDGET_MAX_CALORIES_MIN = "Brûlage calorique max"
+    override val WIDGET_MAX_CALORIES_MIN = "Max calories/min"
     override val WIDGET_AVG_PACE = "Allure moyenne"
     override val WIDGET_AVG_SPEED_GPS = "Vitesse moyenne (GPS)"
     override val WIDGET_AVG_SPEED_STEPS = "Vitesse moyenne (pas)"
@@ -474,10 +479,10 @@ object TextsMobileFR : MobileTexts {
     override val TRIM_SAVE_BTN = "Rogner et enregistrer"
     override val TRIM_CHART_HR = "Graphique FC"
     override val TRIM_RANGE_TITLE = "Choisir la plage d'entraînement"
-    override val TRIM_PREVIEW_TITLE = "Aperçu des nouvelles stats"
+    override val TRIM_PREVIEW_TITLE = "Aperçu des nouvelles statistiques"
     override val TRIM_NEW_DURATION = "Nouvelle durée :"
     override val TRIM_DISTANCE_GPS = "Distance (GPS) :"
-    override val TRIM_DISTANCE_STEPS = "Distance (Pas) :"
+    override val TRIM_DISTANCE_STEPS = "Distance (pas) :"
     override val TRIM_CALORIES = "Calories brûlées :"
     override val TRIM_AVG_BPM = "FC moyenne :"
     override val TRIM_START = "Départ"
@@ -655,7 +660,7 @@ object TextsMobileFR : MobileTexts {
     override val FILTER_DISTANCE_GPS = "Distance (GPS)"
     override val FILTER_DISTANCE_STEPS = "Distance (pas)"
     override val FILTER_DURATION = "Durée"
-    override val FILTER_RESET = "Réinitialiser"
+    override val FILTER_RESET = "Effacer"
 
     // Live Tracking - remote controls (B6)
     override val LIVE_TRACKING_ACTION_PAUSE = "Pause"

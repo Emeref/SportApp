@@ -69,18 +69,28 @@ fun WorkoutDefinitionEditScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = {
-                        val definition = WorkoutDefinition(
-                            id = definitionId ?: 0,
-                            name = name,
-                            iconName = iconName,
-                            sensors = sensors.toList(),
-                            baseType = baseType,
-                            autoLapDistance = autoLapDistance.toDoubleOrNull()
-                        )
-                        viewModel.saveDefinition(definition)
-                        onBack()
-                    }) {
+                    val canSave = definitionId == null || definitionId == 0L || existingDefinition != null
+                    TextButton(
+                        enabled = canSave,
+                        onClick = {
+                            val definition = existingDefinition?.copy(
+                                name = name,
+                                iconName = iconName,
+                                sensors = sensors.toList(),
+                                baseType = baseType,
+                                autoLapDistance = autoLapDistance.toDoubleOrNull()
+                            ) ?: WorkoutDefinition(
+                                id = definitionId ?: 0,
+                                name = name,
+                                iconName = iconName,
+                                sensors = sensors.toList(),
+                                baseType = baseType,
+                                autoLapDistance = autoLapDistance.toDoubleOrNull()
+                            )
+                            viewModel.saveDefinition(definition)
+                            onBack()
+                        }
+                    ) {
                         Text(texts.DEF_SAVE, fontWeight = FontWeight.Bold)
                     }
                 }

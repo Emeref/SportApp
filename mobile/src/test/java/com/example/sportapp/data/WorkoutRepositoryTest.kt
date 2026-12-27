@@ -220,4 +220,120 @@ class WorkoutRepositoryTest {
         assertEquals(3, flowStats["count"])
         assertEquals(40.0, flowStats["max_avg_speed"] as Double, 0.001)
     }
+
+    @Test
+    fun `deleteWorkout removes target workout with points and laps, preserves other workouts, and syncs deletion to watch`() = runTest {
+        val target = WorkoutEntity(
+            activityName = "TEST_COPY_DELETE",
+            startTime = 1_700_100_000_000L,
+            durationFormatted = "00:10:00",
+            durationSeconds = 600L,
+            distanceGps = 1500.0
+        )
+        val preserved = WorkoutEntity(
+            activityName = "Running",
+            startTime = 1_700_200_000_000L,
+            durationFormatted = "00:20:00",
+            durationSeconds = 1200L,
+            distanceGps = 3500.0
+        )
+
+        val targetId = repository.insertWorkout(target)
+        val preservedId = repository.insertWorkout(preserved)
+
+        val targetPoints = listOf(
+            com.example.sportapp.data.db.WorkoutPointEntity(workoutId = targetId, time = "00:00:00", latitude = 52.0, longitude = 21.0, bpm = 120, steps = 0, stepsMin = 0.0, distanceSteps = 0, distanceGps = 0, speedGps = 0.0, speedSteps = 0.0, altitude = 100.0, totalAscent = 0.0, totalDescent = 0.0, calorieMin = 5.0, calorieSum = 0.0),
+            com.example.sportapp.data.db.WorkoutPointEntity(workoutId = targetId, time = "00:10:00", latitude = 52.01, longitude = 21.01, bpm = 145, steps = 1000, stepsMin = 100.0, distanceSteps = 1200, distanceGps = 1500, speedGps = 9.0, speedSteps = 7.2, altitude = 105.0, totalAscent = 5.0, totalDescent = 0.0, calorieMin = 8.0, calorieSum = 80.0)
+        )
+        val preservedPoints = listOf(
+            com.example.sportapp.data.db.WorkoutPointEntity(workoutId = preservedId, time = "00:00:00", latitude = 52.1, longitude = 21.1, bpm = 130, steps = 0, stepsMin = 0.0, distanceSteps = 0, distanceGps = 0, speedGps = 0.0, speedSteps = 0.0, altitude = 110.0, totalAscent = 0.0, totalDescent = 0.0, calorieMin = 6.0, calorieSum = 0.0),
+            com.example.sportapp.data.db.WorkoutPointEntity(workoutId = preservedId, time = "00:20:00", latitude = 52.12, longitude = 21.12, bpm = 155, steps = 2400, stepsMin = 120.0, distanceSteps = 3000, distanceGps = 3500, speedGps = 10.5, speedSteps = 9.0, altitude = 120.0, totalAscent = 10.0, totalDescent = 0.0, calorieMin = 10.0, calorieSum = 200.0)
+        )
+        repository.insertPoints(targetPoints + preservedPoints)
+
+        repository.insertLaps(
+            listOf(
+                com.example.sportapp.data.model.WorkoutLap(
+                    workoutId = targetId,
+                    lapNumber = 1,
+                    durationMillis = 600_000L,
+                    distanceMeters = 1500.0,
+                    avgPaceSecondsPerKm = 400,
+                    avgSpeed = 9.0,
+                    maxSpeed = 9.0,
+                    avgHeartRate = 132,
+                    maxHeartRate = 145,
+                    totalAscent = 5.0,
+                    totalDescent = 0.0,
+                    startLocationIndex = 0,
+                    endLocationIndex = 1
+                ),
+                com.example.sportapp.data.model.WorkoutLap(
+                    workoutId = preservedId,
+                    lapNumber = 1,
+                    durationMillis = 1_200_000L,
+                    distanceMeters = 3500.0,
+                    avgPaceSecondsPerKm = 342,
+                    avgSpeed = 10.5,
+                    maxSpeed = 10.5,
+                    avgHeartRate = 142,
+                    maxHeartRate = 155,
+                    totalAscent = 10.0,
+                    totalDescent = 0.0,
+                    startLocationIndex = 0,
+                    endLocationIndex = 1
+                )
+            )
+        )
+
+        val watchNode = io.mockk.mockk<com.google.android.gms.wearable.Node>(relaxed = true) {
+            io.mockk.every { id } returns "watch-node-1"
+            io.mockk.every { displayName } returns "Pixel Watch 4"
+        }
+        val messageClient = io.mockk.mockk<com.google.android.gms.wearable.MessageClient>(relaxed = true) {
+            io.mockk.every { sendMessage(any(), any(), any()) } returns com.google.android.gms.tasks.Tasks.forResult(1)
+        }
+        val dataClient = io.mockk.mockk<com.google.android.gms.wearable.DataClient>(relaxed = true) {
+            io.mockk.every { putDataItem(any()) } returns com.google.android.gms.tasks.Tasks.forResult(io.mockk.mockk(relaxed = true))
+        }
+
+        io.mockk.mockkObject(WearNodeResolver)
+        io.mockk.mockkStatic(com.google.android.gms.wearable.Wearable::class)
+        try {
+            io.mockk.coEvery { WearNodeResolver.resolveReachableWatchNodes(any()) } returns listOf(watchNode)
+            io.mockk.every { com.google.android.gms.wearable.Wearable.getMessageClient(any<Context>()) } returns messageClient
+            io.mockk.every { com.google.android.gms.wearable.Wearable.getDataClient(any<Context>()) } returns dataClient
+
+            repository.deleteWorkout(target.copy(id = targetId))
+
+            // Docelowy trening wraz z punktami i okrążeniami usunięty
+            assertNull(repository.getWorkoutById(targetId))
+            assertEquals(0, workoutDao.getPointsForWorkout(targetId).size)
+            assertEquals(0, workoutDao.getLapsForWorkout(targetId).size)
+
+            // Pozostały trening nienaruszony
+            val kept = repository.getWorkoutById(preservedId)
+            assertEquals("Running", kept?.activityName)
+            assertEquals(2, workoutDao.getPointsForWorkout(preservedId).size)
+            assertEquals(1, workoutDao.getLapsForWorkout(preservedId).size)
+
+            // Wysłana wiadomość /delete_workout z kluczem naturalnym i tombstone w DataLayer
+            val expectedPayload = "$targetId|${target.startTime}|${target.activityName}".toByteArray(Charsets.UTF_8)
+            io.mockk.verify(exactly = 1) {
+                messageClient.sendMessage(
+                    "watch-node-1",
+                    "/delete_workout",
+                    match { it.contentEquals(expectedPayload) }
+                )
+            }
+            io.mockk.verify(exactly = 1) {
+                dataClient.putDataItem(
+                    match { it.uri.path == "/deleted_workouts/$targetId" }
+                )
+            }
+        } finally {
+            io.mockk.unmockkObject(WearNodeResolver)
+            io.mockk.unmockkStatic(com.google.android.gms.wearable.Wearable::class)
+        }
+    }
 }

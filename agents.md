@@ -41,6 +41,11 @@ Ponadto chcesz aby aplikacja działała szybko i była dobrze skonfigurowana.
 - **KAŻDY** nowy feature musi posiadać odpowiadające mu testy jednostkowe (Unit Tests) lub integracyjne.
 - Przed zatwierdzeniem jakichkolwiek zmian, należy upewnić się, że **WSZYSTKIE** istniejące testy przechodzą pomyślnie.
 - Komenda do weryfikacji testów: `./gradlew test` lub specyficzne zadania dla modułów (np. `:mobile:testDebugUnitTest`).
+- **Izolacja danych testowych (OBOWIĄZKOWE)**: Testy na urządzeniach fizycznych i emulatorach z danymi użytkownika wykonujemy **wyłącznie na treningach testowych**. Zwykłe treningi użytkownika muszą pozostać w stanie całkowicie nienaruszonym. Dozwolone jest skopiowanie dowolnego istniejącego treningu pod inną, wyraźnie oznaczoną nazwą testową (np. `TEST_COPY_*`), wykonanie na kopii testów (edycja/przycinanie, wykresy, eksport, usuwanie), a po zakończeniu testów usunięcie danych testowych i przywrócenie stanu wyjściowego bazy.
+
+## Git i Branchowanie
+- Wszystkie zmiany (kod, testy, konfiguracja, dokumentacja) wykonujemy **wyłącznie na dedykowanych branchach** — nigdy nie wprowadzamy zmian ani nie commitujemy bezpośrednio na `master`.
+- Przed pierwszą edycją zawsze weryfikuj aktywny branch (`git branch --show-current`) i w razie potrzeby utwórz nowy branch z `master`.
 
 ## Ważne
 - Dodawaj nowe funkcjonalności na końcu istniejących plików.

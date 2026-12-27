@@ -33,6 +33,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -525,16 +526,16 @@ fun ActivityListScreen(
                                 )
                                 HeaderCell(texts.ACTIVITY_TYPE, 100.dp, SortColumn.TYPE, sortColumn, sortOrder) { viewModel.onSortChanged(SortColumn.TYPE) }
                                 HeaderCell(texts.ACTIVITY_DATE, 150.dp, SortColumn.DATE, sortColumn, sortOrder) { viewModel.onSortChanged(SortColumn.DATE) }
-                                HeaderCell(texts.ACTIVITY_DURATION, 100.dp, SortColumn.DURATION, sortColumn, sortOrder) { viewModel.onSortChanged(SortColumn.DURATION) }
-                                HeaderCell(texts.ACTIVITY_CALORIES, 80.dp, SortColumn.CALORIES, sortColumn, sortOrder) { viewModel.onSortChanged(SortColumn.CALORIES) }
-                                HeaderCell(texts.ACTIVITY_DISTANCE_GPS, 120.dp, SortColumn.DISTANCE_GPS, sortColumn, sortOrder) { viewModel.onSortChanged(SortColumn.DISTANCE_GPS) }
-                                HeaderCell(texts.ACTIVITY_DISTANCE_STEPS, 120.dp, SortColumn.DISTANCE_STEPS, sortColumn, sortOrder) { viewModel.onSortChanged(SortColumn.DISTANCE_STEPS) }
+                                HeaderCell(texts.ACTIVITY_DURATION, 130.dp, SortColumn.DURATION, sortColumn, sortOrder) { viewModel.onSortChanged(SortColumn.DURATION) }
+                                HeaderCell(texts.ACTIVITY_CALORIES, 96.dp, SortColumn.CALORIES, sortColumn, sortOrder) { viewModel.onSortChanged(SortColumn.CALORIES) }
+                                HeaderCell(texts.ACTIVITY_DISTANCE_GPS, 144.dp, SortColumn.DISTANCE_GPS, sortColumn, sortOrder) { viewModel.onSortChanged(SortColumn.DISTANCE_GPS) }
+                                HeaderCell(texts.ACTIVITY_DISTANCE_STEPS, 156.dp, SortColumn.DISTANCE_STEPS, sortColumn, sortOrder) { viewModel.onSortChanged(SortColumn.DISTANCE_STEPS) }
                             }
                             
                             if (activities.isEmpty()) {
                                 Box(
                                     modifier = Modifier
-                                        .width(718.dp)
+                                        .width(824.dp)
                                         .fillMaxHeight()
                                         .padding(vertical = 32.dp),
                                     contentAlignment = Alignment.Center
@@ -563,10 +564,10 @@ fun ActivityListScreen(
                                             )
                                             DataCell(getLocalizedActivityName(activity.type, texts), 100.dp)
                                             DataCell(activity.date, 150.dp)
-                                            DataCell(activity.duration, 100.dp)
-                                            DataCell(activity.calories, 80.dp)
-                                            DataCell(activity.distanceGps, 120.dp)
-                                            DataCell(activity.distanceSteps, 120.dp)
+                                            DataCell(activity.duration, 130.dp)
+                                            DataCell(activity.calories, 96.dp)
+                                            DataCell(activity.distanceGps, 144.dp)
+                                            DataCell(activity.distanceSteps, 156.dp)
                                         }
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                     }
@@ -717,28 +718,21 @@ fun FilterDialog(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(8.dp),
             shape = MaterialTheme.shapes.large
         ) {
             Column(
-                modifier = Modifier
-                    .padding(24.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                modifier = Modifier.padding(20.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Text(texts.ACTIVITY_FILTERS, style = MaterialTheme.typography.titleLarge)
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Text(texts.ACTIVITY_FILTERS, style = MaterialTheme.typography.titleLarge)
-                    TextButton(
-                        onClick = { clearDialogFields() },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(texts.FILTER_RESET)
-                    }
-                }
 
                 // Date Filters
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -835,6 +829,9 @@ fun FilterDialog(
                     isMaxError = caloriesValidation.isMaxError,
                     placeholder = texts.UNIT_KCAL
                 )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -843,20 +840,21 @@ fun FilterDialog(
                 ) {
                     TextButton(
                         onClick = { clearDialogFields() },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                     ) {
-                        Text(texts.FILTER_RESET)
+                        Text(texts.FILTER_RESET, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(
                             onClick = onDismiss,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                         ) {
-                            Text(texts.SETTINGS_CANCEL)
+                            Text(texts.SETTINGS_CANCEL, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Button(
                             enabled = !hasValidationError,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                             onClick = {
                                 onApply(
                                     ActivityFilters(
@@ -878,7 +876,7 @@ fun FilterDialog(
                                 )
                             }
                         ) {
-                            Text(texts.FILTER_APPLY)
+                            Text(texts.FILTER_APPLY, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -993,6 +991,8 @@ fun HeaderCell(
             modifier = Modifier.weight(1f, fill = false),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             color = if (currentSortColumn == column) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
         )
         if (currentSortColumn == column) {
