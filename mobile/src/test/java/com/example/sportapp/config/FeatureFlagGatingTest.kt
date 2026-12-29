@@ -445,4 +445,13 @@ class FeatureFlagGatingTest {
         // (index 0 enabled in manifest, index 1..6 disabled in manifest) -> zero PackageManager writes!
         verify(exactly = 0) { pm.setComponentEnabledSetting(any(), any(), any()) }
     }
+
+    @Test
+    fun `isEffectiveLiveChartsEnabled requires both liveTracking and liveCharts flags`() {
+        assertTrue(AppFeatureFlags().isLiveChartsEnabled)
+        assertTrue(AppFeatureFlags(isLiveTrackingEnabled = true, isLiveChartsEnabled = true).isEffectiveLiveChartsEnabled)
+        assertFalse(AppFeatureFlags(isLiveTrackingEnabled = true, isLiveChartsEnabled = false).isEffectiveLiveChartsEnabled)
+        assertFalse(AppFeatureFlags(isLiveTrackingEnabled = false, isLiveChartsEnabled = true).isEffectiveLiveChartsEnabled)
+        assertFalse(AppFeatureFlags(isLiveTrackingEnabled = false, isLiveChartsEnabled = false).isEffectiveLiveChartsEnabled)
+    }
 }

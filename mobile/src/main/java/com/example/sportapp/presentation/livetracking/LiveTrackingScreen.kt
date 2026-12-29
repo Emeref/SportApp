@@ -13,7 +13,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +46,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.config.LocalFeatureFlags
 import com.example.sportapp.data.model.WorkoutSensor
@@ -59,7 +62,8 @@ import java.util.*
 @Composable
 fun LiveTrackingScreen(
     viewModel: LiveTrackingViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    mapContent: (@Composable (Modifier) -> Unit)? = null
 ) {
     val texts = LocalMobileTexts.current
     val featureFlags = LocalFeatureFlags.current
@@ -77,6 +81,9 @@ fun LiveTrackingScreen(
     val isFinished by viewModel.isFinished.collectAsState()
     val formattedDuration by viewModel.formattedDuration.collectAsState()
     val mobileSettings by viewModel.mobileSettings.collectAsState()
+    val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val liveChartsUiState by viewModel.liveChartsUiState.collectAsStateWithLifecycle()
+    val isLiveChartsFeatureEnabled = featureFlags.isEffectiveLiveChartsEnabled
 
     val cameraPositionState = rememberCameraPositionState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -176,7 +183,10 @@ fun LiveTrackingScreen(
             },
             dismissButton = {
                 if (showMap) {
-                    TextButton(onClick = { isFullScreenMap = true }) {
+                    TextButton(onClick = {
+                        viewModel.setSelectedTab(LiveTrackingTab.TRACKING)
+                        isFullScreenMap = true
+                    }) {
                         Text(texts.LIVE_TRACKING_BTN_VIEW_MAP)
                     }
                 }
@@ -224,16 +234,10 @@ fun LiveTrackingScreen(
                     title = { 
                         Column {
                             val rawName = activeDefinition?.name ?: texts.LIVE_TRACKING_TITLE
-                            val truncatedName = if (rawName.length > 15) {
-                                rawName.take(14) + "..."
-                            } else {
-                                rawName
-                            }
-                            
                             Text(
-                                text = truncatedName,
+                                text = rawName,
                                 maxLines = 1,
-                                overflow = TextOverflow.Clip
+                                overflow = TextOverflow.Ellipsis
                             )
                             
                             if (isFullScreenMap && showMap) {
@@ -242,6 +246,15 @@ fun LiveTrackingScreen(
                                     text = sdf.format(Date()),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                            } else if (!isFullScreenMap && isLiveChartsFeatureEnabled) {
+                                Text(
+                                    text = formattedDuration,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -258,14 +271,38 @@ fun LiveTrackingScreen(
                     },
                     actions = {
                         if (!isFullScreenMap) {
-                            Text(
-                                text = formattedDuration,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.padding(end = 4.dp)
-                            )
+                            if (isLiveChartsFeatureEnabled) {
+                                IconButton(onClick = { viewModel.toggleLiveChartsTab() }) {
+                                    Icon(
+                                        imageVector = if (selectedTab == LiveTrackingTab.TRACKING) {
+                                            Icons.Default.ShowChart
+                                        } else if (showMap) {
+                                            Icons.Default.Map
+                                        } else {
+                                            Icons.Default.Dashboard
+                                        },
+                                        contentDescription = if (selectedTab == LiveTrackingTab.TRACKING) {
+                                            texts.LIVE_TAB_CHARTS
+                                        } else {
+                                            texts.LIVE_TAB_TRACKING
+                                        },
+                                        tint = if (selectedTab == LiveTrackingTab.CHARTS) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            LocalContentColor.current
+                                        }
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = formattedDuration,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.padding(end = 4.dp)
+                                )
+                            }
 
                             if (!isFinished) {
                                 IconButton(onClick = { viewModel.togglePauseOnWatch() }) {
@@ -291,11 +328,8 @@ fun LiveTrackingScreen(
                 )
             }
         ) { padding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-            ) {
+            val trackingPageContent: @Composable (Modifier) -> Unit = { contentModifier ->
+                Column(modifier = contentModifier) {
                 // Map Permission Denied banner (non-blocking — user can open settings or continue without map)
                 if (mapRequestedByDefinition && !hasLocationPermission && !continueWithoutMap && !isFullScreenMap) {
                     Card(
@@ -338,29 +372,33 @@ fun LiveTrackingScreen(
                 // Map Section
                 if (showMap) {
                     Box(modifier = Modifier.weight(if (isFullScreenMap) 1f else 3f)) {
-                        GoogleMap(
-                            modifier = Modifier.fillMaxSize(),
-                            cameraPositionState = cameraPositionState,
-                            uiSettings = MapUiSettings(
-                                zoomControlsEnabled = false,
-                                myLocationButtonEnabled = false
-                            ),
-                            properties = MapProperties(
-                                isMyLocationEnabled = hasLocationPermission,
-                                mapType = when(mobileSettings.mapType) {
-                                    AppMapType.NORMAL -> MapType.NORMAL
-                                    AppMapType.SATELLITE -> MapType.SATELLITE
-                                    AppMapType.HYBRID -> MapType.HYBRID
-                                    AppMapType.TERRAIN -> MapType.TERRAIN
-                                }
-                            )
-                        ) {
-                            if (routePoints.isNotEmpty()) {
-                                Polyline(
-                                    points = routePoints.map { LatLng(it.latitude, it.longitude) },
-                                    color = Color.Blue,
-                                    width = 10f
+                        if (mapContent != null) {
+                            mapContent(Modifier.fillMaxSize())
+                        } else {
+                            GoogleMap(
+                                modifier = Modifier.fillMaxSize(),
+                                cameraPositionState = cameraPositionState,
+                                uiSettings = MapUiSettings(
+                                    zoomControlsEnabled = false,
+                                    myLocationButtonEnabled = false
+                                ),
+                                properties = MapProperties(
+                                    isMyLocationEnabled = hasLocationPermission,
+                                    mapType = when(mobileSettings.mapType) {
+                                        AppMapType.NORMAL -> MapType.NORMAL
+                                        AppMapType.SATELLITE -> MapType.SATELLITE
+                                        AppMapType.HYBRID -> MapType.HYBRID
+                                        AppMapType.TERRAIN -> MapType.TERRAIN
+                                    }
                                 )
+                            ) {
+                                if (routePoints.isNotEmpty()) {
+                                    Polyline(
+                                        points = routePoints.map { LatLng(it.latitude, it.longitude) },
+                                        color = Color.Blue,
+                                        width = 10f
+                                    )
+                                }
                             }
                         }
 
@@ -613,6 +651,53 @@ fun LiveTrackingScreen(
                     }
                 }
             }
+            }
+
+            if (isLiveChartsFeatureEnabled && !isFullScreenMap) {
+                val outerPagerState = rememberPagerState(
+                    initialPage = selectedTab.pageIndex,
+                    pageCount = { 2 }
+                )
+                LaunchedEffect(selectedTab) {
+                    if (outerPagerState.currentPage != selectedTab.pageIndex) {
+                        outerPagerState.animateScrollToPage(selectedTab.pageIndex)
+                    }
+                }
+                LaunchedEffect(outerPagerState.settledPage) {
+                    val settledTab = LiveTrackingTab.fromPageIndex(outerPagerState.settledPage)
+                    if (settledTab != selectedTab) {
+                        viewModel.setSelectedTab(settledTab)
+                    }
+                }
+                val pagerUserScrollEnabled by remember(showMap, outerPagerState) {
+                    derivedStateOf { !showMap || outerPagerState.settledPage == LiveTrackingTab.CHARTS.pageIndex }
+                }
+                HorizontalPager(
+                    state = outerPagerState,
+                    userScrollEnabled = pagerUserScrollEnabled,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                ) { page ->
+                    if (page == LiveTrackingTab.TRACKING.pageIndex) {
+                        trackingPageContent(Modifier.fillMaxSize())
+                    } else {
+                        LiveChartsTabContent(
+                            uiState = liveChartsUiState,
+                            producers = viewModel.liveChartProducers,
+                            isPaused = isPaused,
+                            onToggleShowAll = { viewModel.setShowAllLiveCharts(it) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            } else {
+                trackingPageContent(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                )
+            }
         }
 
         // Lock Overlay
@@ -621,23 +706,25 @@ fun LiveTrackingScreen(
             enter = fadeIn(),
             exit = fadeOut()
         ) {
-            var offsetY by remember { mutableStateOf(0f) }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Transparent)
                     .pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                if (offsetY < -200f) {
-                                    viewModel.setLocked(false)
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false).consume()
+                            var offsetY = 0f
+                            do {
+                                val event = awaitPointerEvent()
+                                event.changes.forEach { change ->
+                                    offsetY += change.positionChange().y
+                                    change.consume()
                                 }
-                                offsetY = 0f
-                            },
-                            onVerticalDrag = { _, dragAmount ->
-                                offsetY += dragAmount
+                            } while (event.changes.any { it.pressed })
+                            if (offsetY < -200f) {
+                                viewModel.setLocked(false)
                             }
-                        )
+                        }
                     },
                 contentAlignment = Alignment.CenterEnd
             ) {

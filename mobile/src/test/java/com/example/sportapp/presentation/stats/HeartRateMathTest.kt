@@ -94,4 +94,25 @@ class HeartRateMathTest {
         // With 12 points and window 3, we get 10 averaged points.
         assertEquals(10L, result.zones.find { it.zone == HeartRateZone.Z2 }?.durationSeconds)
     }
+
+    @Test
+    fun `buildStaticZoneBands handles invalid maxHr and returns all 6 bands for valid maxHr`() {
+        assertEquals(0, HeartRateMath.buildStaticZoneBands(-1).size)
+        assertEquals(0, HeartRateMath.buildStaticZoneBands(0).size)
+
+        val bands = HeartRateMath.buildStaticZoneBands(180)
+        assertEquals(6, bands.size)
+        assertEquals(HeartRateZone.Z0, bands.first().zone)
+        assertEquals(HeartRateZone.Z5, bands.last().zone)
+        assertEquals(90, bands.first().maxBpm)
+        assertEquals(180, bands.last().maxBpm)
+    }
+
+    @Test
+    fun `resolveZoneForBpm rejects non-positive inputs and maps valid bpm`() {
+        assertEquals(null, HeartRateMath.resolveZoneForBpm(0, 180))
+        assertEquals(null, HeartRateMath.resolveZoneForBpm(-10, 180))
+        assertEquals(null, HeartRateMath.resolveZoneForBpm(120, 0))
+        assertEquals(HeartRateZone.Z2, HeartRateMath.resolveZoneForBpm(130, 200))
+    }
 }

@@ -644,4 +644,15 @@ object TextsMobilePL : MobileTexts {
     override val PERM_CONTINUE_WITHOUT_MAP = "Kontynuuj bez mapy"
     override val DEF_MAP_PHONE_ONLY_NOTE = "Tylko zapis śladu GPS i podgląd mapy na telefonie (nigdy na zegarku)."
     override val SETTINGS_VERSION = "Wersja"
+
+    // Live Tracking Charts
+    override val LIVE_TAB_TRACKING = "Trening"
+    override val LIVE_TAB_CHARTS = "Wykresy"
+    override val LIVE_CHARTS_FILTER_KEY = "Kluczowe"
+    override val LIVE_CHARTS_FILTER_ALL = "Wszystkie"
+    override val LIVE_CHARTS_WAITING_DATA = "Oczekiwanie na dane wykresów z zegarka..."
+    override val LIVE_CHARTS_COLLECTING = "Zbieranie danych..."
+    override val LIVE_CHARTS_STALE_SIGNAL = "Brak nowych danych z zegarka"
+    override val LIVE_CHARTS_GAP_HINT = "Wykres obejmuje okresy z aktywnym ekranem telefonu"
+    override val LIVE_CHARTS_NO_ENABLED = "Brak włączonych wykresów dla tej aktywności"
 }

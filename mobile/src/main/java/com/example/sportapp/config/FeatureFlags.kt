@@ -17,8 +17,12 @@ data class AppFeatureFlags(
     val isExportGpxEnabled: Boolean = true,
     val isExportSaeEnabled: Boolean = true,
     val isActivityTrimEnabled: Boolean = true,
-    val isActivityCompareEnabled: Boolean = true
-)
+    val isActivityCompareEnabled: Boolean = true,
+    val isLiveChartsEnabled: Boolean = true
+) {
+    val isEffectiveLiveChartsEnabled: Boolean
+        get() = isLiveTrackingEnabled && isLiveChartsEnabled
+}
 
 interface FeatureFlagProvider {
     val flags: AppFeatureFlags
@@ -35,6 +39,7 @@ interface FeatureFlagProvider {
     val isExportSaeEnabled: Boolean get() = flags.isExportSaeEnabled
     val isActivityTrimEnabled: Boolean get() = flags.isActivityTrimEnabled
     val isActivityCompareEnabled: Boolean get() = flags.isActivityCompareEnabled
+    val isLiveChartsEnabled: Boolean get() = flags.isLiveChartsEnabled
 }
 
 @Singleton
@@ -51,7 +56,8 @@ class BuildConfigFeatureFlagProvider @Inject constructor() : FeatureFlagProvider
         isExportGpxEnabled = BuildConfig.FEATURE_EXPORT_GPX_ENABLED,
         isExportSaeEnabled = BuildConfig.FEATURE_EXPORT_SAE_ENABLED,
         isActivityTrimEnabled = BuildConfig.FEATURE_ACTIVITY_TRIM_ENABLED,
-        isActivityCompareEnabled = BuildConfig.FEATURE_ACTIVITY_COMPARE_ENABLED
+        isActivityCompareEnabled = BuildConfig.FEATURE_ACTIVITY_COMPARE_ENABLED,
+        isLiveChartsEnabled = BuildConfig.FEATURE_LIVE_CHARTS_ENABLED
     )
 }
 

@@ -15,9 +15,10 @@ import com.example.sportapp.data.model.WorkoutLap
         WorkoutDefinition::class,
         WorkoutLap::class,
         SyncMetadataEntity::class,
-        LiveLocationPoint::class
+        LiveLocationPoint::class,
+        LiveMetricSampleEntity::class
     ], 
-    version = 26
+    version = 27
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -25,6 +26,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun workoutDefinitionDao(): WorkoutDefinitionDao
     abstract fun syncMetadataDao(): SyncMetadataDao
     abstract fun liveLocationDao(): LiveLocationDao
+    abstract fun liveMetricSampleDao(): LiveMetricSampleDao
 
     companion object {
         val MIGRATION_14_15 = object : Migration(14, 15) {
@@ -196,6 +198,33 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_workouts_isSynced_isFinished` ON `workouts` (`isSynced`, `isFinished`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_workout_points_workoutId` ON `workout_points` (`workoutId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_metadata_localRecordId` ON `sync_metadata` (`localRecordId`)")
+            }
+        }
+        val MIGRATION_26_27 = object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `live_metric_samples` (
+                        `sessionStartTime` INTEGER NOT NULL,
+                        `elapsedBucket` INTEGER NOT NULL,
+                        `elapsedSeconds` INTEGER NOT NULL,
+                        `recordedAtMillis` INTEGER NOT NULL,
+                        `bpm` REAL,
+                        `speedGps` REAL,
+                        `speedSteps` REAL,
+                        `altitude` REAL,
+                        `stepsMin` REAL,
+                        `calorieMin` REAL,
+                        `calorieSum` REAL,
+                        `distanceGpsMeters` REAL,
+                        `distanceStepsMeters` REAL,
+                        `totalAscentMeters` REAL,
+                        `totalDescentMeters` REAL,
+                        `pressureHpa` REAL,
+                        PRIMARY KEY(`sessionStartTime`, `elapsedBucket`)
+                    )
+                    """.trimIndent()
+                )
             }
         }
     }

@@ -4,6 +4,10 @@ Wszystkie istotne zmiany w aplikacji SportApp (`:mobile` i `:wear`) są dokument
 
 ## [Unreleased]
 
+### Dodano
+- Wykresy na żywo podczas aktywności w `:mobile` (MVP Opcja 1A): tabela Room v27 `live_metric_samples` (`MIGRATION_26_27`, klucz złożony `(sessionStartTime, elapsedBucket)`), flaga `feature.live_charts.enabled`, ikona przełączania `Wykresy/Trening` w `TopAppBar.actions` z czasem trwania jako podtytułem oraz warunkowym `HorizontalPager` (ochrona gestów `GoogleMap` i `Lock Overlay`), współdzielona konfiguracja wykresów z `ActivityDetailSettingsManager` z filtrem `Kluczowe | Wszystkie`, statyczne pasy stref tętna `Z0–Z5`, `LttbDownsampler` (max 200 pkt), stany `0/1/2+`, banery `PAUZA` / brak sygnału BT (`> 15 s`) / luka czasowa oraz 9 nowych kluczy w 7 językach `MobileTexts`.
+- Wyłączenie animacji `diffAnimationSpec` i `runInitialAnimation` na wykresach live w Vico (`LiveChartsSection`), elipsowanie `TextOverflow.Ellipsis` tytułu w `TopAppBar` oraz minimalny zakres `maxY >= 4f` dla wykresów całkowitoliczbowych.
+
 ## [0.1.0] - 2026-12-27
 
 ### Dodano

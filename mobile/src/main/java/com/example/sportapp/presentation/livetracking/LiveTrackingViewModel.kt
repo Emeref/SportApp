@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.sportapp.AppConstants
@@ -15,33 +16,71 @@ import com.example.sportapp.data.IWorkoutRepository
 import com.example.sportapp.data.WearNodeResolver
 import com.example.sportapp.data.db.LiveLocationDao
 import com.example.sportapp.data.db.LiveLocationPoint
+import com.example.sportapp.data.db.LiveMetricSampleDao
+import com.example.sportapp.data.db.LiveMetricSampleEntity
 import com.example.sportapp.data.model.WorkoutDefinition
 import com.example.sportapp.data.model.WorkoutSensor
 import com.example.sportapp.presentation.settings.AppMapType
 import com.example.sportapp.presentation.settings.MobileSettingsManager
 import com.example.sportapp.presentation.settings.MobileSettingsState
+import com.example.sportapp.presentation.stats.ActivityDetailSettingsManager
+import com.example.sportapp.presentation.stats.HeartRateMath
 import com.google.android.gms.wearable.*
+import com.patrykandpatrick.vico.core.entry.ChartEntryModelProducer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import kotlin.math.*
 import java.util.Locale
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class LiveTrackingViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
+class LiveTrackingViewModel(
+    private val context: Context,
     private val liveLocationDao: LiveLocationDao,
     private val repository: IWorkoutRepository,
-    private val mobileSettingsManager: MobileSettingsManager
+    private val mobileSettingsManager: MobileSettingsManager,
+    private val liveMetricSampleDao: LiveMetricSampleDao? = null,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    private val activityDetailSettingsManager: ActivityDetailSettingsManager = ActivityDetailSettingsManager(context),
+    private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val clock: () -> Long = { System.currentTimeMillis() }
 ) : ViewModel(), DataClient.OnDataChangedListener, MessageClient.OnMessageReceivedListener {
+
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        liveLocationDao: LiveLocationDao,
+        liveMetricSampleDao: LiveMetricSampleDao,
+        repository: IWorkoutRepository,
+        mobileSettingsManager: MobileSettingsManager,
+        savedStateHandle: SavedStateHandle
+    ) : this(
+        context = context,
+        liveLocationDao = liveLocationDao,
+        repository = repository,
+        mobileSettingsManager = mobileSettingsManager,
+        liveMetricSampleDao = liveMetricSampleDao,
+        savedStateHandle = savedStateHandle,
+        activityDetailSettingsManager = ActivityDetailSettingsManager(context),
+        computationDispatcher = Dispatchers.Default,
+        ioDispatcher = Dispatchers.IO,
+        clock = { System.currentTimeMillis() }
+    )
 
     private val dataClient by lazy { Wearable.getDataClient(context) }
     private val messageClient by lazy { Wearable.getMessageClient(context) }
@@ -89,6 +128,28 @@ class LiveTrackingViewModel @Inject constructor(
     private val _zoomLevel = MutableStateFlow(17f)
     val zoomLevel = _zoomLevel.asStateFlow()
 
+    private val _selectedTab = MutableStateFlow(
+        LiveTrackingTab.fromPageIndex(savedStateHandle.get<Int>(KEY_SELECTED_TAB) ?: 0)
+    )
+    val selectedTab = _selectedTab.asStateFlow()
+
+    private val _showAllLiveCharts = MutableStateFlow(false)
+    val showAllLiveCharts = _showAllLiveCharts.asStateFlow()
+
+    private val _lastSampleReceivedAtMillis = MutableStateFlow(0L)
+    private val _isSignalStale = MutableStateFlow(false)
+    private val _fallbackSamples = MutableStateFlow<List<LiveMetricSampleEntity>>(emptyList())
+
+    private val _liveChartsUiState = MutableStateFlow(LiveChartsUiState())
+    val liveChartsUiState = _liveChartsUiState.asStateFlow()
+
+    val liveChartProducers: Map<String, ChartEntryModelProducer> = LiveChartCatalog.ALL_SPECS
+        .filter { it.priority != LiveChartPriority.UNSUPPORTED }
+        .associate { it.id to ChartEntryModelProducer() }
+
+    internal var chartProducerUpdatesCount: Int = 0
+        private set
+
     private var lastBearing = 0f
     private val _sessionStartTime = MutableStateFlow(0L)
     
@@ -118,6 +179,10 @@ class LiveTrackingViewModel @Inject constructor(
                 if (startTime != 0L) {
                     Log.d("LiveTrackingVM", "Clearing live location points older than $startTime")
                     liveLocationDao.deletePointsBefore(startTime)
+                    withContext(ioDispatcher) {
+                        liveMetricSampleDao?.deleteOtherSessions(startTime)
+                    }
+                    _fallbackSamples.update { list -> list.filter { it.sessionStartTime == startTime } }
                 }
             }
         }
@@ -128,8 +193,119 @@ class LiveTrackingViewModel @Inject constructor(
                 delay(1000)
                 if (!_isFinished.value && !_isPaused.value && _sessionStartTime.value != 0L) {
                     _currentDurationSeconds.value++
+                    val lastAt = _lastSampleReceivedAtMillis.value
+                    _isSignalStale.value = isScreenVisible && lastAt > 0L && (clock() - lastAt) > STALE_SIGNAL_THRESHOLD_MS
+                } else if (_isPaused.value || _isFinished.value) {
+                    _isSignalStale.value = false
                 }
             }
+        }
+
+        // Gate widoczności Vico: aktualizujemy serie i ChartEntryModelProducer WYŁĄCZNIE na zakładce CHARTS
+        val sessionSamplesFlow: Flow<List<LiveMetricSampleEntity>> = _sessionStartTime.flatMapLatest { startTime ->
+            when {
+                startTime <= 0L -> flowOf(emptyList())
+                liveMetricSampleDao != null -> liveMetricSampleDao.observeSessionSamples(startTime)
+                else -> _fallbackSamples.map { list -> list.filter { it.sessionStartTime == startTime } }
+            }
+        }
+        val detailChartsFlow = _activeDefinition.flatMapLatest { def ->
+            if (def != null) {
+                activityDetailSettingsManager.getSettingsFlow(def.name).map { it.visibleCharts }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                combine(_sessionStartTime, sessionSamplesFlow, _activeDefinition, detailChartsFlow) { startTime, samples, def, detailCharts ->
+                    LiveChartDataInputs(startTime, samples, def, detailCharts)
+                },
+                combine(_showAllLiveCharts, mobileSettings, _isSignalStale, _selectedTab) { showAll, settings, isStale, tab ->
+                    LiveChartInputs(showAll, settings, isStale, tab)
+                }
+            ) { data, inputs ->
+                LiveChartPipelineInput(
+                    sessionStartTime = data.sessionStartTime,
+                    samples = data.samples,
+                    definition = data.definition,
+                    detailCharts = data.detailCharts,
+                    showAll = inputs.showAll,
+                    settings = inputs.settings,
+                    isStale = inputs.isStale,
+                    tab = inputs.tab
+                )
+            }
+                .collectLatest { input ->
+                    if (input.tab != LiveTrackingTab.CHARTS) {
+                        _liveChartsUiState.update { prev ->
+                            prev.copy(
+                                cards = if (input.samples.isEmpty()) emptyList() else prev.cards,
+                                totalSampleCount = input.samples.size,
+                                showAllCharts = input.showAll,
+                                hasTimeGaps = if (input.samples.isEmpty()) false else prev.hasTimeGaps,
+                                isSignalStale = input.isStale
+                            )
+                        }
+                        return@collectLatest
+                    }
+
+                    val resolution = withContext(computationDispatcher) {
+                        val chartRes = LiveChartCatalog.resolveVisibleCharts(
+                            definition = input.definition,
+                            detailChartSettings = input.detailCharts,
+                            showAll = input.showAll
+                        )
+                        val zoneBands = HeartRateMath.buildStaticZoneBands(input.settings.healthData.maxHR)
+                        val hasGaps = LiveChartSeriesBuilder.hasTimeGaps(input.samples)
+                        val builtList = chartRes.visibleSpecs.map { spec ->
+                            LiveChartSeriesBuilder.buildSeries(input.samples, spec)
+                        }
+                        Triple(chartRes, zoneBands, Pair(hasGaps, builtList))
+                    }
+
+                    if (_selectedTab.value != LiveTrackingTab.CHARTS || _sessionStartTime.value != input.sessionStartTime) {
+                        return@collectLatest
+                    }
+
+                    val chartRes = resolution.first
+                    val zoneBands = resolution.second
+                    val (hasGaps, builtList) = resolution.third
+                    val maxHr = input.settings.healthData.maxHR
+
+                    val cards = builtList.map { built ->
+                        liveChartProducers[built.spec.id]?.setEntries(built.entries)
+                        chartProducerUpdatesCount++
+                        val hrZone = if (built.spec.id == LiveChartCatalog.CHART_ID_BPM && built.latestValue != null) {
+                            HeartRateMath.resolveZoneForBpm(built.latestValue.toInt(), maxHr)
+                        } else {
+                            null
+                        }
+                        LiveChartCardUiModel(
+                            spec = built.spec,
+                            sampleState = built.sampleState,
+                            latestValue = built.latestValue,
+                            minValue = built.minValue,
+                            maxValue = built.maxValue,
+                            minBucket = built.minBucket,
+                            maxBucket = built.maxBucket,
+                            pointCount = built.entries.size,
+                            currentHrZone = hrZone,
+                            xStep = built.xStep
+                        )
+                    }
+
+                    _liveChartsUiState.value = LiveChartsUiState(
+                        cards = cards,
+                        totalSampleCount = input.samples.size,
+                        hiddenOptionalCount = chartRes.hiddenOptionalCount,
+                        showAllCharts = input.showAll,
+                        hasTimeGaps = hasGaps,
+                        isSignalStale = input.isStale,
+                        hasEnabledCharts = chartRes.visibleSpecs.isNotEmpty() || chartRes.hiddenOptionalCount > 0,
+                        hrZoneBands = zoneBands
+                    )
+                }
         }
         
         // Obserwuj bazę danych ORAZ sessionStartTime w poszukiwaniu zakończenia AKTUALNEJ aktywności
@@ -288,10 +464,74 @@ class LiveTrackingViewModel @Inject constructor(
         val wasFinished = _isFinished.value
         _isFinished.value = true
         _isPaused.value = false
+        _isSignalStale.value = false
         if (!wasFinished) {
             stopTrackingService()
         }
         stopLiveSubscription()
+    }
+
+    fun setSelectedTab(tab: LiveTrackingTab) {
+        _selectedTab.value = tab
+        savedStateHandle[KEY_SELECTED_TAB] = tab.pageIndex
+    }
+
+    fun toggleLiveChartsTab() {
+        val next = if (_selectedTab.value == LiveTrackingTab.TRACKING) {
+            LiveTrackingTab.CHARTS
+        } else {
+            LiveTrackingTab.TRACKING
+        }
+        setSelectedTab(next)
+    }
+
+    fun setShowAllLiveCharts(showAll: Boolean) {
+        _showAllLiveCharts.value = showAll
+    }
+
+    private fun resetChartProducers() {
+        liveChartProducers.values.forEach { it.setEntries(emptyList<com.patrykandpatrick.vico.core.entry.FloatEntry>()) }
+    }
+
+    private fun persistLiveMetricsSample(
+        sessionStart: Long,
+        metrics: Map<String, String>,
+        duration: String?,
+        status: String?
+    ) {
+        if (sessionStart <= 0L || metrics.isEmpty() || status == "PAUSED") return
+        val elapsedSeconds = duration
+            ?.takeIf { it.isNotBlank() && it.contains(':') }
+            ?.let { LiveSessionProtocol.parseDurationToSeconds(it) }
+            ?: _currentDurationSeconds.value
+        val now = clock()
+        val parsed = LiveMetricParser.parseMetrics(
+            metrics = metrics,
+            elapsedSeconds = elapsedSeconds,
+            recordedAtMillis = now
+        )
+        if (!parsed.hasAnyMetric()) return
+        _lastSampleReceivedAtMillis.value = now
+        _isSignalStale.value = false
+        val entity = parsed.toEntity(sessionStart)
+        if (liveMetricSampleDao != null) {
+            viewModelScope.launch(ioDispatcher) {
+                try {
+                    liveMetricSampleDao.upsert(entity)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("LiveTrackingVM", "Failed to persist live metric sample", e)
+                }
+            }
+        } else {
+            _fallbackSamples.update { current ->
+                val filtered = current.filterNot {
+                    it.sessionStartTime == entity.sessionStartTime && it.elapsedBucket == entity.elapsedBucket
+                }
+                (filtered + entity).sortedBy { it.elapsedBucket }
+            }
+        }
     }
 
     private suspend fun sendSubscribe(requestBackfill: Boolean) {
@@ -367,6 +607,8 @@ class LiveTrackingViewModel @Inject constructor(
         // Metryki z innej (starej) sesji ignorujemy; stan sesji ustala DataClient (/workout_data)
         if (sessionStart != 0L && payload.startTime != 0L && payload.startTime != sessionStart) return
         if (sessionStart == 0L && payload.startTime > 0L && payload.status != LiveSessionProtocol.STATUS_FINISHED) {
+            _lastSampleReceivedAtMillis.value = 0L
+            _isSignalStale.value = false
             _sessionStartTime.value = payload.startTime
         }
         val merged = _sensorData.value.toMutableMap()
@@ -378,6 +620,15 @@ class LiveTrackingViewModel @Inject constructor(
             markSessionFinished()
         }
         applyDurationAndStatus(payload.duration, payload.status, payload.timestamp)
+        val effectiveStart = _sessionStartTime.value
+        if (effectiveStart > 0L && payload.metrics != null && payload.status != LiveSessionProtocol.STATUS_FINISHED) {
+            persistLiveMetricsSample(
+                sessionStart = effectiveStart,
+                metrics = payload.metrics,
+                duration = payload.duration,
+                status = payload.status
+            )
+        }
     }
 
     private suspend fun applyTraceBackfill(payload: LiveTraceBackfillPayload, receiptMillis: Long) {
@@ -412,7 +663,12 @@ class LiveTrackingViewModel @Inject constructor(
                 pauseTrackingService()
             }
             "ACTIVE" -> {
+                val wasPaused = _isPaused.value
                 _isPaused.value = false
+                if (wasPaused) {
+                    _lastSampleReceivedAtMillis.value = if (_lastSampleReceivedAtMillis.value > 0L) clock() else 0L
+                    _isSignalStale.value = false
+                }
                 if (_activeDefinition.value?.let(::definitionRequiresPhoneGps) == true && _sessionStartTime.value > 0L && !_isFinished.value) {
                     resumeTrackingService()
                 }
@@ -467,6 +723,12 @@ class LiveTrackingViewModel @Inject constructor(
         val incomingDefId = if (hasDefinitionId) dataMap.getLong("definitionId", -1L) else -1L
         
         if (incomingStartTime != 0L && _sessionStartTime.value != incomingStartTime) {
+            if (isNewSession) {
+                resetChartProducers()
+                _liveChartsUiState.value = LiveChartsUiState()
+            }
+            _lastSampleReceivedAtMillis.value = 0L
+            _isSignalStale.value = false
             _sessionStartTime.value = incomingStartTime
             if (isFinishedOnWatch) {
                 markSessionFinished()
@@ -507,6 +769,18 @@ class LiveTrackingViewModel @Inject constructor(
             status = incomingStatus,
             stateTimestamp = stateTimestamp
         )
+        val effectiveStart = if (_sessionStartTime.value > 0L) _sessionStartTime.value else incomingStartTime
+        if (effectiveStart > 0L && !isFinishedOnWatch && incomingStatus != "PAUSED") {
+            val metricOnly = newData.filterKeys { it !in LiveSessionProtocol.METADATA_KEYS }
+            if (metricOnly.isNotEmpty()) {
+                persistLiveMetricsSample(
+                    sessionStart = effectiveStart,
+                    metrics = metricOnly,
+                    duration = if (dataMap.containsKey("duration")) dataMap.getString("duration") else null,
+                    status = incomingStatus
+                )
+            }
+        }
     }
 
     private fun formatSeconds(seconds: Long): String {
@@ -593,18 +867,32 @@ class LiveTrackingViewModel @Inject constructor(
     }
 
     fun clearLiveTrackingData() {
-        viewModelScope.launch {
-            stopTrackingService()
-            liveLocationDao.clear()
-            _isFinished.value = false
-            _isPaused.value = false
-            _sessionStartTime.value = 0L
-            _currentDurationSeconds.value = 0L
+        stopTrackingService()
+        _fallbackSamples.value = emptyList()
+        _sensorData.value = emptyMap()
+        _lastSampleReceivedAtMillis.value = 0L
+        _isSignalStale.value = false
+        setSelectedTab(LiveTrackingTab.TRACKING)
+        resetChartProducers()
+        _liveChartsUiState.value = LiveChartsUiState()
+        _isFinished.value = false
+        _isPaused.value = false
+        _sessionStartTime.value = 0L
+        _currentDurationSeconds.value = 0L
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable + ioDispatcher) {
+                runCatching { liveLocationDao.clear() }
+                    .onFailure { Log.w("LiveTrackingVM", "Failed to clear live location points", it) }
+                runCatching { liveMetricSampleDao?.clear() }
+                    .onFailure { Log.w("LiveTrackingVM", "Failed to clear live metric samples", it) }
+            }
         }
     }
 
     companion object {
         const val REMOTE_ERROR_NO_WATCH = "ERROR_NO_WATCH_CONNECTED"
+        const val STALE_SIGNAL_THRESHOLD_MS = 15_000L
+        private const val KEY_SELECTED_TAB = "live_selected_tab"
 
         internal fun resolvePauseControlPayload(currentlyPaused: Boolean): String {
             return if (currentlyPaused) LiveSessionProtocol.CMD_RESUME else LiveSessionProtocol.CMD_PAUSE
@@ -653,3 +941,28 @@ internal enum class PhoneGpsStartDecision {
     SKIP_INDOOR,
     DEFER_UNTIL_DEFINITION_LOADED
 }
+
+private data class LiveChartDataInputs(
+    val sessionStartTime: Long,
+    val samples: List<LiveMetricSampleEntity>,
+    val definition: WorkoutDefinition?,
+    val detailCharts: List<com.example.sportapp.presentation.settings.WidgetItem>
+)
+
+private data class LiveChartInputs(
+    val showAll: Boolean,
+    val settings: MobileSettingsState,
+    val isStale: Boolean,
+    val tab: LiveTrackingTab
+)
+
+private data class LiveChartPipelineInput(
+    val sessionStartTime: Long,
+    val samples: List<LiveMetricSampleEntity>,
+    val definition: WorkoutDefinition?,
+    val detailCharts: List<com.example.sportapp.presentation.settings.WidgetItem>,
+    val showAll: Boolean,
+    val settings: MobileSettingsState,
+    val isStale: Boolean,
+    val tab: LiveTrackingTab
+)

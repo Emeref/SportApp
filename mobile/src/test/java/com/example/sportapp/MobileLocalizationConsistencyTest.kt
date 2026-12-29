@@ -151,6 +151,22 @@ class MobileLocalizationConsistencyTest {
                 "FILTER_APPLY too long in TextsMobile$lang: '${texts.FILTER_APPLY}'",
                 texts.FILTER_APPLY.length <= 12
             )
+            assertTrue(
+                "LIVE_TAB_TRACKING too long in TextsMobile$lang: '${texts.LIVE_TAB_TRACKING}'",
+                texts.LIVE_TAB_TRACKING.length <= 12
+            )
+            assertTrue(
+                "LIVE_TAB_CHARTS too long in TextsMobile$lang: '${texts.LIVE_TAB_CHARTS}'",
+                texts.LIVE_TAB_CHARTS.length <= 12
+            )
+            assertTrue(
+                "LIVE_CHARTS_FILTER_KEY too long in TextsMobile$lang: '${texts.LIVE_CHARTS_FILTER_KEY}'",
+                texts.LIVE_CHARTS_FILTER_KEY.length <= 12
+            )
+            assertTrue(
+                "LIVE_CHARTS_FILTER_ALL too long in TextsMobile$lang: '${texts.LIVE_CHARTS_FILTER_ALL}'",
+                texts.LIVE_CHARTS_FILTER_ALL.length <= 12
+            )
         }
     }
 }
