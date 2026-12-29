@@ -13,7 +13,7 @@
     - [x] **Filtracja sygnałów**: Implementacja filtrów (np. Moving Average) dla danych tętna.
     - [x] **Przegląd sensorów**: Sprawdzono i dodano obsługę SpO2 oraz ciśnienia atmosferycznego (barometru).
     - [x] **Hybrydowa kalibracja wysokości**: GPS offset dla barometru w celu stabilizacji wysokości startowej.
-    - [ ] **Niejednoznaczne zapisywanie zmian wysokości (zawyżone przewyższenia)**: Rozwiązać problem z niejednoznacznym zapisywaniem zmian wysokości — zapisane trasy mają dużo więcej przewyższeń niż w rzeczywistości (histereza / filtracja szumu barometru i GPS w algorytmie zliczania `totalAscent` / `totalDescent`).
+    - [ ] **Niejednoznaczne zapisywanie zmian wysokości (zawyżone przewyższenia)**: Rozwiązać problem z niejednoznacznym zapisywaniem zmian wysokości — zapisane trasy mają dużo więcej przewyższeń niż w rzeczywistości (histereza / filtracja szumu barometru i GPS w algorytmie zliczania `totalAscent` / `totalDescent`). Plan zatwierdzony w [ELEVATION_AND_PHONE_WORKOUT_PLAN.md](file:///c:/Users/konra/AndroidStudioProjects/SportApp/ELEVATION_AND_PHONE_WORKOUT_PLAN.md) (decyzja `2026-12-29`: wyłącznie lokalny silnik filtracji + lokalne przeliczanie bez zewnętrznego DEM + przegląd po 4 tygodniach od wdrożenia).
 - [x] **Własne dyscypliny**: 
     - [x] Możliwość dodawania własnych rodzajów sportu z wyborem aktywnych czujników, ich widoczności i zapisu.
     - [x] Zarządzanie kolejnością dyscyplin na liście (Mobile & Wear).
@@ -153,7 +153,7 @@ Co ma się dziać:
   - [ ] Boczny pasek (Hamburger) z opcjami: Zakończ, Pauza, Ekran zawsze włączony, Tryb Ambient.
   - [ ] Wyświetlanie trasy z ostatnich 60 sekund na mapie (obecnie cała trasa).
   - [x] Synchronizacja statusu treningu na zegarek (info o trwającym treningu).
-  - [ ] Możliwość startu bez zegarka (wykorzystanie tylko czujników telefonu).
+  - [ ] Możliwość startu bez zegarka (wykorzystanie tylko czujników telefonu). Plan zatwierdzony w [ELEVATION_AND_PHONE_WORKOUT_PLAN.md](file:///c:/Users/konra/AndroidStudioProjects/SportApp/ELEVATION_AND_PHONE_WORKOUT_PLAN.md) (przełącznik `Zegarek | Telefon`, sensory telefonu, synchronizacja podsumowań `:mobile -> :wear`).
   - [ ] Wybór celu na mapie i estymacja czasu dotarcia.
 - [ ] po wybtraniu aktywnosci powinien odpalic sie ekran z mapa i widgetami, ale nie wystartowac aktywnosci.
   - Na tym ekranie powinny byc przeniesione przyciski: na poczatku widoczny zielony 'start' jak sie go kliknie to wyswietla sie duzy 'stop' na srodku i mniejsze 'pauza' i 'zablokuj' po bokacz
@@ -176,12 +176,12 @@ Co ma się dziać:
 
 
 ## PRIORYTETY
-1. **Aktywność na komórce** - PRIORYTET: BARDZO WYSOKI - Implementacja startu i śledzenia treningu bezpośrednio z telefonu (w tym wykresy na żywo po swipe w lewo z `LiveTrackingScreen`).
+1. **Aktywność na komórce** - PRIORYTET: BARDZO WYSOKI - Implementacja startu i śledzenia treningu bezpośrednio z telefonu (Etap 2 w [ELEVATION_AND_PHONE_WORKOUT_PLAN.md](file:///c:/Users/konra/AndroidStudioProjects/SportApp/ELEVATION_AND_PHONE_WORKOUT_PLAN.md): przełącznik `Zegarek | Telefon`, sensory telefonu, synchronizacja podsumowań `:mobile -> :wear`; wykresy na żywo są już zrealizowane).
 2. **Sprawdź działanie aplikacji na 'pauzie'** - PRIORYTET: WYSOKI - Dokładna weryfikacja zliczania danych (kroki/dystans) podczas wstrzymania treningu.
 3. **Integracja z Google Drive** - PRIORYTET: ŚREDNI - Backup danych w chmurze (historyczne treningi i ustawienia).
 4. ~~**Optymalizacja wykresów (LTTB)**~~ - ZREALIZOWANE w Sekcji 5 audytu (LTTB do 500 pkt + iteracyjny Douglas-Peucker + `O(N)` Best 1km).
 5. **Widgety na ekranie głównym (Glance)** - PRIORYTET: NISKI - Dodanie wsparcia dla widgetów systemowych Androida.
-6. **Poprawa zliczania przewyższeń (zmiany wysokości)** - PRIORYTET: WYSOKI - Rozwiązanie problemu zawyżonych przewyższeń na zapisanych trasach (niejednoznaczne zapisywanie zmian wysokości).
+6. **Poprawa zliczania przewyższeń (zmiany wysokości)** - PRIORYTET: WYSOKI - **Etap 1 przed treningiem na komórce** wg [ELEVATION_AND_PHONE_WORKOUT_PLAN.md](file:///c:/Users/konra/AndroidStudioProjects/SportApp/ELEVATION_AND_PHONE_WORKOUT_PLAN.md) (lokalny silnik filtracji bez zewnętrznego DEM + lokalne przeliczanie + checkpoint po 4 tygodniach od wdrożenia).
 
 ### ZREALIZOWANE PRIORYTETY
 - [x] **Najlepsze tempo na km (Best Split)** - Automatyczne wykrywanie najszybszego odcinka 1km w sesji.
