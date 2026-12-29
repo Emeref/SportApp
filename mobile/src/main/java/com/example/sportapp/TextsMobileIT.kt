@@ -640,4 +640,15 @@ object TextsMobileIT : MobileTexts {
     override val PERM_CONTINUE_WITHOUT_MAP = "Continua senza mappa"
     override val DEF_MAP_PHONE_ONLY_NOTE = "Solo registrazione GPS e mappa sul telefono (mai sull'orologio)."
     override val SETTINGS_VERSION = "Versione"
+
+    // Live Tracking Charts
+    override val LIVE_TAB_TRACKING = "Allenamento"
+    override val LIVE_TAB_CHARTS = "Grafici"
+    override val LIVE_CHARTS_FILTER_KEY = "Principali"
+    override val LIVE_CHARTS_FILTER_ALL = "Tutti"
+    override val LIVE_CHARTS_WAITING_DATA = "In attesa dei dati dei grafici dall'orologio..."
+    override val LIVE_CHARTS_COLLECTING = "Raccolta dati..."
+    override val LIVE_CHARTS_STALE_SIGNAL = "Nessun nuovo dato dall'orologio"
+    override val LIVE_CHARTS_GAP_HINT = "Il grafico copre i periodi a schermo attivo"
+    override val LIVE_CHARTS_NO_ENABLED = "Nessun grafico abilitato per questa attività"
 }

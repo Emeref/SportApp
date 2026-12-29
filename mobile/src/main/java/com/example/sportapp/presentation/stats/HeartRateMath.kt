@@ -62,4 +62,22 @@ object HeartRateMath {
 
         return HeartRateZoneResult(zoneStats, effect, dominantZone)
     }
+
+    fun buildStaticZoneBands(maxHr: Int): List<ZoneStat> {
+        if (maxHr <= 0) return emptyList()
+        return HeartRateZone.entries.map { zone ->
+            ZoneStat(
+                zone = zone,
+                minBpm = (zone.minPercent * maxHr).toInt(),
+                maxBpm = (zone.maxPercent * maxHr).toInt(),
+                durationSeconds = 0L,
+                percentage = 0f
+            )
+        }
+    }
+
+    fun resolveZoneForBpm(bpm: Int, maxHr: Int): HeartRateZone? {
+        if (bpm <= 0 || maxHr <= 0) return null
+        return HeartRateZone.fromBpm(bpm, maxHr)
+    }
 }

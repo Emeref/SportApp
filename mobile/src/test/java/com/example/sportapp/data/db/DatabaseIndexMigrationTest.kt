@@ -108,12 +108,13 @@ class DatabaseIndexMigrationTest {
         rawDb.execSQL("DROP INDEX IF EXISTS `index_workouts_isSynced_isFinished`")
         rawDb.execSQL("DROP INDEX IF EXISTS `index_workout_points_workoutId`")
         rawDb.execSQL("DROP INDEX IF EXISTS `index_sync_metadata_localRecordId`")
+        rawDb.execSQL("DROP TABLE IF EXISTS `live_metric_samples`")
         rawDb.version = 25
         bootstrapDb.close()
 
-        // 2. Re-open with Room v26 + MIGRATION_25_26 -> triggers real migration + Room schema validation
+        // 2. Re-open with Room v27 + MIGRATION_25_26 + MIGRATION_26_27 -> triggers real migration + Room schema validation
         val migratedDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_25_26)
+            .addMigrations(AppDatabase.MIGRATION_25_26, AppDatabase.MIGRATION_26_27)
             .allowMainThreadQueries()
             .build()
 

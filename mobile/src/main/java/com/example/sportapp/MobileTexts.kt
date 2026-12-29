@@ -551,6 +551,17 @@ interface MobileTexts {
     val PERM_CONTINUE_WITHOUT_MAP: String
     val DEF_MAP_PHONE_ONLY_NOTE: String
     val SETTINGS_VERSION: String
+
+    // Live Tracking Charts
+    val LIVE_TAB_TRACKING: String
+    val LIVE_TAB_CHARTS: String
+    val LIVE_CHARTS_FILTER_KEY: String
+    val LIVE_CHARTS_FILTER_ALL: String
+    val LIVE_CHARTS_WAITING_DATA: String
+    val LIVE_CHARTS_COLLECTING: String
+    val LIVE_CHARTS_STALE_SIGNAL: String
+    val LIVE_CHARTS_GAP_HINT: String
+    val LIVE_CHARTS_NO_ENABLED: String
 }
 
 val LocalMobileTexts = staticCompositionLocalOf<MobileTexts> {

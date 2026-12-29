@@ -640,4 +640,15 @@ object TextsMobileEN : MobileTexts {
     override val PERM_CONTINUE_WITHOUT_MAP = "Continue without map"
     override val DEF_MAP_PHONE_ONLY_NOTE = "GPS track recording and phone map preview only (never shown on watch)."
     override val SETTINGS_VERSION = "Version"
+
+    // Live Tracking Charts
+    override val LIVE_TAB_TRACKING = "Workout"
+    override val LIVE_TAB_CHARTS = "Charts"
+    override val LIVE_CHARTS_FILTER_KEY = "Key"
+    override val LIVE_CHARTS_FILTER_ALL = "All"
+    override val LIVE_CHARTS_WAITING_DATA = "Waiting for chart data from watch..."
+    override val LIVE_CHARTS_COLLECTING = "Collecting data..."
+    override val LIVE_CHARTS_STALE_SIGNAL = "No new data from watch"
+    override val LIVE_CHARTS_GAP_HINT = "Chart covers periods while the phone screen was active"
+    override val LIVE_CHARTS_NO_ENABLED = "No charts enabled for this activity"
 }
