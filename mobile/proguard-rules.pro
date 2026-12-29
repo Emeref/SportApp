@@ -40,6 +40,7 @@
 -keep class com.example.sportapp.presentation.settings.ExportFormat { *; }
 -keep class com.example.sportapp.presentation.livetracking.LiveMetricsPayload { *; }
 -keep class com.example.sportapp.presentation.livetracking.LiveTraceBackfillPayload { *; }
+-keep class com.example.sportapp.presentation.livetracking.LiveMetricsBackfillPayload { *; }
 
 # Garmin FIT SDK (uses reflection on message definitions and fields)
 -keep class com.garmin.fit.** { *; }

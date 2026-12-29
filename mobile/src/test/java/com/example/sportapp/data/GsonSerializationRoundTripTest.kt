@@ -12,6 +12,7 @@ import com.example.sportapp.data.model.WorkoutSensor
 import com.example.sportapp.data.strava.api.StravaUploadResponse
 import com.example.sportapp.data.strava.model.StravaAthlete
 import com.example.sportapp.data.strava.model.StravaTokenResponse
+import com.example.sportapp.presentation.livetracking.LiveMetricsBackfillPayload
 import com.example.sportapp.presentation.livetracking.LiveMetricsPayload
 import com.example.sportapp.presentation.livetracking.LiveTraceBackfillPayload
 import com.example.sportapp.presentation.settings.AppMapType
@@ -48,6 +49,7 @@ class GsonSerializationRoundTripTest {
             "com.example.sportapp.presentation.settings.WidgetItem",
             "com.example.sportapp.presentation.livetracking.LiveMetricsPayload",
             "com.example.sportapp.presentation.livetracking.LiveTraceBackfillPayload",
+            "com.example.sportapp.presentation.livetracking.LiveMetricsBackfillPayload",
             "com.garmin.fit.**",
             "com.google.gson.reflect.TypeToken"
         )
@@ -128,6 +130,18 @@ class GsonSerializationRoundTripTest {
 
         val backfill = LiveTraceBackfillPayload(1000L, 300L, listOf(listOf(52.2, 21.0, 10.0)))
         assertEquals(backfill, gson.fromJson(gson.toJson(backfill), LiveTraceBackfillPayload::class.java))
+
+        val metricsBackfill = LiveMetricsBackfillPayload(
+            startTime = 1000L,
+            currentElapsedSeconds = 60L,
+            sampledStepSeconds = 3L,
+            columns = listOf("bpm", "calorieMin"),
+            rows = listOf(listOf(3.0, 142.0, null), listOf(6.0, 145.0, 11.4))
+        )
+        assertEquals(
+            metricsBackfill,
+            gson.fromJson(gson.toJson(metricsBackfill), LiveMetricsBackfillPayload::class.java)
+        )
 
         val token = gson.fromJson(
             """{"access_token":"abc","refresh_token":"def","expires_at":999,"athlete":{"id":1,"firstname":"Jan","lastname":"Kowalski"}}""",

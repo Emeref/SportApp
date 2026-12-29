@@ -100,4 +100,18 @@ class LiveChartSeriesBuilderTest {
         assertEquals("1:00:00", LiveChartSeriesBuilder.formatLiveElapsedTime(3600L))
         assertEquals("1:01:01", LiveChartSeriesBuilder.formatLiveElapsedTime(3661L))
     }
+
+    @Test
+    fun `hasTimeGaps respects adaptive backfill threshold for long decimated sessions`() {
+        val evenlyDecimated = listOf(
+            sample(0, elapsedSec = 0L, bpm = 120f),
+            sample(16, elapsedSec = 48L, bpm = 125f),
+            sample(32, elapsedSec = 96L, bpm = 130f)
+        )
+        assertTrue(LiveChartSeriesBuilder.hasTimeGaps(evenlyDecimated))
+        assertFalse(LiveChartSeriesBuilder.hasTimeGaps(evenlyDecimated, gapThresholdSeconds = 96L))
+
+        val withRealGap = evenlyDecimated + sample(65, elapsedSec = 193L, bpm = 135f) // delta = 97s > 96s
+        assertTrue(LiveChartSeriesBuilder.hasTimeGaps(withRealGap, gapThresholdSeconds = 96L))
+    }
 }

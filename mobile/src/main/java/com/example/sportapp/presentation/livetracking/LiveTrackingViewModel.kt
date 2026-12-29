@@ -138,6 +138,7 @@ class LiveTrackingViewModel(
 
     private val _lastSampleReceivedAtMillis = MutableStateFlow(0L)
     private val _isSignalStale = MutableStateFlow(false)
+    private val _backfillGapThresholdSeconds = MutableStateFlow(LiveChartSeriesBuilder.TIME_GAP_THRESHOLD_SECONDS)
     private val _fallbackSamples = MutableStateFlow<List<LiveMetricSampleEntity>>(emptyList())
 
     private val _liveChartsUiState = MutableStateFlow(LiveChartsUiState())
@@ -221,8 +222,14 @@ class LiveTrackingViewModel(
                 combine(_sessionStartTime, sessionSamplesFlow, _activeDefinition, detailChartsFlow) { startTime, samples, def, detailCharts ->
                     LiveChartDataInputs(startTime, samples, def, detailCharts)
                 },
-                combine(_showAllLiveCharts, mobileSettings, _isSignalStale, _selectedTab) { showAll, settings, isStale, tab ->
-                    LiveChartInputs(showAll, settings, isStale, tab)
+                combine(
+                    _showAllLiveCharts,
+                    mobileSettings,
+                    _isSignalStale,
+                    _selectedTab,
+                    _backfillGapThresholdSeconds
+                ) { showAll, settings, isStale, tab, gapThreshold ->
+                    LiveChartInputs(showAll, settings, isStale, tab, gapThreshold)
                 }
             ) { data, inputs ->
                 LiveChartPipelineInput(
@@ -233,7 +240,8 @@ class LiveTrackingViewModel(
                     showAll = inputs.showAll,
                     settings = inputs.settings,
                     isStale = inputs.isStale,
-                    tab = inputs.tab
+                    tab = inputs.tab,
+                    gapThresholdSeconds = inputs.gapThresholdSeconds
                 )
             }
                 .collectLatest { input ->
@@ -257,7 +265,7 @@ class LiveTrackingViewModel(
                             showAll = input.showAll
                         )
                         val zoneBands = HeartRateMath.buildStaticZoneBands(input.settings.healthData.maxHR)
-                        val hasGaps = LiveChartSeriesBuilder.hasTimeGaps(input.samples)
+                        val hasGaps = LiveChartSeriesBuilder.hasTimeGaps(input.samples, input.gapThresholdSeconds)
                         val builtList = chartRes.visibleSpecs.map { spec ->
                             LiveChartSeriesBuilder.buildSeries(input.samples, spec)
                         }
@@ -443,7 +451,7 @@ class LiveTrackingViewModel(
             liveSubscriptionJob = viewModelScope.launch {
                 var requestBackfill = true
                 while (isActive && !_isFinished.value) {
-                    sendSubscribe(requestBackfill)
+                    sendSubscribe(requestBackfill || _isSignalStale.value)
                     requestBackfill = false
                     delay(LiveSessionProtocol.SUBSCRIPTION_RENEW_INTERVAL_MS)
                 }
@@ -599,6 +607,12 @@ class LiveTrackingViewModel(
                     viewModelScope.launch(Dispatchers.IO) { applyTraceBackfill(payload, receipt) }
                 }
             }
+            LiveSessionProtocol.PATH_LIVE_METRICS_BACKFILL -> {
+                val receipt = clock()
+                LiveSessionProtocol.parseMetricsBackfill(event.data)?.let { payload ->
+                    viewModelScope.launch(ioDispatcher) { applyMetricsBackfill(payload, receipt) }
+                }
+            }
         }
     }
 
@@ -609,6 +623,7 @@ class LiveTrackingViewModel(
         if (sessionStart == 0L && payload.startTime > 0L && payload.status != LiveSessionProtocol.STATUS_FINISHED) {
             _lastSampleReceivedAtMillis.value = 0L
             _isSignalStale.value = false
+            _backfillGapThresholdSeconds.value = LiveChartSeriesBuilder.TIME_GAP_THRESHOLD_SECONDS
             _sessionStartTime.value = payload.startTime
         }
         val merged = _sensorData.value.toMutableMap()
@@ -644,6 +659,48 @@ class LiveTrackingViewModel(
             liveLocationDao.insertAll(points)
             Log.d("LiveTrackingVM", "Inserted ${points.size} backfilled GPS points recorded before screen open")
         }
+    }
+
+    internal suspend fun applyMetricsBackfill(
+        payload: LiveMetricsBackfillPayload,
+        receiptMillis: Long = clock()
+    ) {
+        if (payload.startTime <= 0L) return
+        val sessionStart = _sessionStartTime.value
+        if (sessionStart != 0L && payload.startTime != sessionStart) return
+        if (sessionStart == 0L) {
+            if (_isFinished.value) return
+            _backfillGapThresholdSeconds.value = LiveChartSeriesBuilder.TIME_GAP_THRESHOLD_SECONDS
+            _sessionStartTime.value = payload.startTime
+        }
+        val effectiveStart = if (sessionStart != 0L) sessionStart else payload.startTime
+        val entities = LiveSessionProtocol.buildBackfillMetricSamples(
+            payload = payload,
+            sessionStartTime = effectiveStart,
+            receiptMillis = receiptMillis
+        )
+        if (entities.isEmpty()) return
+        val adaptiveThreshold = (payload.sampledStepSeconds * 2L)
+            .coerceAtLeast(LiveChartSeriesBuilder.TIME_GAP_THRESHOLD_SECONDS)
+        _backfillGapThresholdSeconds.update { current -> maxOf(current, adaptiveThreshold) }
+        if (liveMetricSampleDao != null) {
+            try {
+                liveMetricSampleDao.insertBackfill(entities)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("LiveTrackingVM", "Failed to persist live metrics backfill", e)
+            }
+        } else {
+            _fallbackSamples.update { current ->
+                val existingKeys = current.mapTo(HashSet()) { it.sessionStartTime to it.elapsedBucket }
+                val missing = entities.filterNot { (it.sessionStartTime to it.elapsedBucket) in existingKeys }
+                if (missing.isEmpty()) current else (current + missing).sortedBy { it.elapsedBucket }
+            }
+        }
+        _lastSampleReceivedAtMillis.update { prev -> maxOf(prev, receiptMillis) }
+        _isSignalStale.value = false
+        Log.d("LiveTrackingVM", "Applied ${entities.size} backfilled metric samples (step=${payload.sampledStepSeconds}s)")
     }
 
     private fun applyDurationAndStatus(duration: String?, status: String?, stateTimestamp: Long) {
@@ -729,6 +786,7 @@ class LiveTrackingViewModel(
             }
             _lastSampleReceivedAtMillis.value = 0L
             _isSignalStale.value = false
+            _backfillGapThresholdSeconds.value = LiveChartSeriesBuilder.TIME_GAP_THRESHOLD_SECONDS
             _sessionStartTime.value = incomingStartTime
             if (isFinishedOnWatch) {
                 markSessionFinished()
@@ -872,6 +930,7 @@ class LiveTrackingViewModel(
         _sensorData.value = emptyMap()
         _lastSampleReceivedAtMillis.value = 0L
         _isSignalStale.value = false
+        _backfillGapThresholdSeconds.value = LiveChartSeriesBuilder.TIME_GAP_THRESHOLD_SECONDS
         setSelectedTab(LiveTrackingTab.TRACKING)
         resetChartProducers()
         _liveChartsUiState.value = LiveChartsUiState()
@@ -953,7 +1012,8 @@ private data class LiveChartInputs(
     val showAll: Boolean,
     val settings: MobileSettingsState,
     val isStale: Boolean,
-    val tab: LiveTrackingTab
+    val tab: LiveTrackingTab,
+    val gapThresholdSeconds: Long
 )
 
 private data class LiveChartPipelineInput(
@@ -964,5 +1024,6 @@ private data class LiveChartPipelineInput(
     val showAll: Boolean,
     val settings: MobileSettingsState,
     val isStale: Boolean,
-    val tab: LiveTrackingTab
+    val tab: LiveTrackingTab,
+    val gapThresholdSeconds: Long
 )

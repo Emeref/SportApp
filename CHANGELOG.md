@@ -4,6 +4,9 @@ Wszystkie istotne zmiany w aplikacji SportApp (`:mobile` i `:wear`) są dokument
 
 ## [Unreleased]
 
+### Dodano
+- Backfill historii metryk na żywo `/live_metrics_backfill` (`:wear` + `:mobile`, Faza 2): przy powrocie na `LiveTrackingScreen` (`ON_START`), późnym wejściu w trakcie treningu oraz po zaniku sygnału BT (`> 15 s`) zegarek jednorazowo wysyła kompaktowy, kolumnowy pakiet historii (kubełki 3 s, max `300` próbek, `< 32 KB` dla 4 h × 12 sensorów), a telefon scala go bez nadpisywania próbek live (`OnConflictStrategy.IGNORE`) w `live_metric_samples` z adaptacyjnym progiem luki `hasTimeGaps` — zero dodatkowego zużycia baterii przy zgaszonym ekranie.
+
 ## [0.2.0] - 2026-12-29
 
 ### Dodano
