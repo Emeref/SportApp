@@ -4,8 +4,20 @@ Wszystkie istotne zmiany w aplikacji SportApp (`:mobile` i `:wear`) są dokument
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Dodano
 - Backfill historii metryk na żywo `/live_metrics_backfill` (`:wear` + `:mobile`, Faza 2): przy powrocie na `LiveTrackingScreen` (`ON_START`), późnym wejściu w trakcie treningu oraz po zaniku sygnału BT (`> 15 s`) zegarek jednorazowo wysyła kompaktowy, kolumnowy pakiet historii (kubełki 3 s, max `300` próbek, `< 32 KB` dla 4 h × 12 sensorów), a telefon scala go bez nadpisywania próbek live (`OnConflictStrategy.IGNORE`) w `live_metric_samples` z adaptacyjnym progiem luki `hasTimeGaps` — zero dodatkowego zużycia baterii przy zgaszonym ekranie.
+- Skrypt `scripts/verify_device_baseline.ps1` (`Snapshot` / `Verify` / `CleanCheck`) weryfikujący czystość i zgodność baz SQLite (`workout_definitions`, `workouts`, `live_metric_samples`) na obu urządzeniach przed i po testach fizycznych.
+- Testy regresyjne `LiveMetricsBackfillCodecTest`, `WorkoutDefinitionListScreenUiTest` oraz rozszerzone testy w `LiveTrackingViewModelTest`, `LiveChartSeriesBuilderTest`, `WorkoutDefinitionViewModelTest` i `GsonSerializationRoundTripTest` (`198/198`).
+
+### Zmieniono
+- Podniesiono wersję aplikacji w `gradle.properties` do `0.3.0` (`APP_BASE_VERSION_CODE=3`: `:mobile = 10003`, `:wear = 20003`).
+- Ustabilizowano CI na GitHub Actions: mirror Google Maven Central dla Robolectric w `:mobile` i `:wear`, cache `~/.m2/repository/org/robolectric`, ujednolicenie na JDK 21 (`actions/setup-java@v5`, `gradle/actions/setup-gradle@v4`), pełny `testLogging` w `:wear`, usunięcie `|| true` w `android_tests.yml` oraz usunięcie nieużywanego duplikatu `android.yml`.
+- Dodano w `agents.md` zasadę automatycznego wypuszczania kolejnej wersji SemVer po każdym mergu zmian aplikacji do `master` (bez dodatkowego pytania użytkownika) oraz obowiązkową bramkę DB `verify_device_baseline.ps1`.
+
+### Naprawiono
+- `WorkoutDefinitionListScreen`: dodano `bottom = 88.dp` w `contentPadding` listy `LazyColumn`, dzięki czemu przycisk FAB `+` nie zasłania już ikony `Usuń definicję` ostatniego sportu na liście.
 
 ## [0.2.0] - 2026-12-29
 
