@@ -13,6 +13,7 @@
     - [x] **Filtracja sygnałów**: Implementacja filtrów (np. Moving Average) dla danych tętna.
     - [x] **Przegląd sensorów**: Sprawdzono i dodano obsługę SpO2 oraz ciśnienia atmosferycznego (barometru).
     - [x] **Hybrydowa kalibracja wysokości**: GPS offset dla barometru w celu stabilizacji wysokości startowej.
+    - [ ] **Niejednoznaczne zapisywanie zmian wysokości (zawyżone przewyższenia)**: Rozwiązać problem z niejednoznacznym zapisywaniem zmian wysokości — zapisane trasy mają dużo więcej przewyższeń niż w rzeczywistości (histereza / filtracja szumu barometru i GPS w algorytmie zliczania `totalAscent` / `totalDescent`).
 - [x] **Własne dyscypliny**: 
     - [x] Możliwość dodawania własnych rodzajów sportu z wyborem aktywnych czujników, ich widoczności i zapisu.
     - [x] Zarządzanie kolejnością dyscyplin na liście (Mobile & Wear).
@@ -171,7 +172,7 @@ Co ma się dziać:
 - [x] Dane ze sportu maja sie zapisywac w bazie.
 - [x] Upewnic se ze puls jest sczytywany.
 - [ ] Wybór celu na mapie z pokazywaniem czasu dojazdu.
-- [ ] **Wykresy na żywo podczas aktywności (tylko `:mobile`)**: Przesunięcie palcem w lewo od głównego ekranu aktywności (`LiveTrackingScreen`) wyświetla wykres tętna (oraz inne wykresy zdefiniowane dla danego sportu) dla danych zebranych od startu sesji do bieżącego momentu (z użyciem `LttbDownsampler` i Vico; bez zmian na `:wear`).
+- [x] **Wykresy na żywo podczas aktywności (tylko `:mobile`)**: MVP Opcja 1A wdrożona i zweryfikowana na Pixel 10 + Pixel Watch 4 (przełącznik w `TopAppBar.actions` + warunkowy `HorizontalPager`, tabela Room v27 `live_metric_samples`, `LttbDownsampler` max 200 pkt, statyczne strefy HR Z0–Z5, filtr `Kluczowe | Wszystkie`, 7 języków `MobileTexts`, flaga `feature.live_charts.enabled`; opcjonalny backfill `/live_metrics_backfill` z `:wear` pozostaje jako Faza 2 w `ARCHITECTURE_PLAN.md`).
 
 
 ## PRIORYTETY
@@ -180,6 +181,7 @@ Co ma się dziać:
 3. **Integracja z Google Drive** - PRIORYTET: ŚREDNI - Backup danych w chmurze (historyczne treningi i ustawienia).
 4. ~~**Optymalizacja wykresów (LTTB)**~~ - ZREALIZOWANE w Sekcji 5 audytu (LTTB do 500 pkt + iteracyjny Douglas-Peucker + `O(N)` Best 1km).
 5. **Widgety na ekranie głównym (Glance)** - PRIORYTET: NISKI - Dodanie wsparcia dla widgetów systemowych Androida.
+6. **Poprawa zliczania przewyższeń (zmiany wysokości)** - PRIORYTET: WYSOKI - Rozwiązanie problemu zawyżonych przewyższeń na zapisanych trasach (niejednoznaczne zapisywanie zmian wysokości).
 
 ### ZREALIZOWANE PRIORYTETY
 - [x] **Najlepsze tempo na km (Best Split)** - Automatyczne wykrywanie najszybszego odcinka 1km w sesji.
@@ -193,3 +195,4 @@ Co ma się dziać:
 - [x] **Strategia testów i końcowa regresja Release (Sekcja 7 audytu)** - Publikacja `TEST_STRATEGY.md` z macierzą pokrycia `B1–B7`, wynikami finalnego przebiegu (**132 / 132** testów zielonych: `98` `:mobile`, `34` `:wear`), potwierdzeniem `assembleDebug` + `assembleRelease` (R8: `mobile` `11,51 MB`, `wear` `8,87 MB`) i checklistą sprzętową `T1–T4`.
 - [x] **Naprawa eksportu `FileProvider` (`[BUG-09]`, Krok 7.2)** - Zmiana błędnej nazwy metadanych `android.support.FILE_PATHS` na `android.support.FILE_PROVIDER_PATHS` w `mobile/src/main/AndroidManifest.xml`, dodanie `ClipData.newRawUri` w `Intent.ACTION_SEND` (`ActivityListScreen`, `ActivityDetailScreen`) oraz test regresyjny Robolectric `FileProviderExportTest`.
 - [x] **Dwukierunkowa synchronizacja cyklu życia treningu (Plan A)** - Emisja `isFinished = true` i `finishedAvgBpm` w `WorkoutData`, jednorazowe przejście do `WorkoutSummaryScreen` w `WorkoutSession` (także po zdalnym STOP z telefonu lub 3% baterii), idempotentne `ACTION_PAUSE`/`ACTION_RESUME` z jawnym payloadem `"PAUSE"`/`"RESUME"`, `await` na publikacji `/workout_data` + `MessageClient` `status = "FINISHED"`, wskaźnik pauzy na `DynamicWorkoutScreen` i `ActiveWorkoutCard`, pauzowanie/wznawianie GPS w `LiveTrackingService` oraz wybór najświeższego `/workout_data` (**136 / 136** testów zielonych: `100` `:mobile`, `36` `:wear`).
+- [x] **Wykresy na żywo podczas aktywności — MVP Opcja 1A (`:mobile`)** - Zrealizowano na branchu `feat/live-tracking-charts` (`1f2ee94`): tabela Room v27 `live_metric_samples` (`MIGRATION_26_27`, złożony klucz `(sessionStartTime, elapsedBucket)`), flaga `feature.live_charts.enabled`, `LiveMetricParser`, `LiveChartCatalog`, `LiveChartSeriesBuilder` (3 s kubełki + SMA + LTTB max 200 pkt), `LiveChartsSection` (2 widoczne karty, statyczne pasy HR Z0–Z5, `diffAnimationSpec = null`, `minNonZeroMax = 4f`), ikona w `TopAppBar.actions` z `formattedDuration` w podtytule i warunkowym `HorizontalPager`, 7 języków `MobileTexts`, poprawki po `diff-reviewer` (`DIFF-01`–`DIFF-11`), **190 / 190** testów zielonych (`151` `:mobile`, `39` `:wear`), `lint` `errors=0` oraz weryfikacja sprzętowa na Pixel 10 + Pixel Watch 4 (w tym upgrade zegarka do `0.1.0` / `20001`).
