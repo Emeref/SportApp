@@ -141,11 +141,23 @@ data class LiveTraceBackfillPayload(
     val points: List<List<Double>>
 )
 
+@Keep
+data class LiveMetricsBackfillPayload(
+    val startTime: Long,
+    val currentElapsedSeconds: Long,
+    val sampledStepSeconds: Long = 0L,
+    /** Aktywne kolumny metryk po kolumnie 0 = elapsedSeconds. */
+    val columns: List<String>,
+    /** Każdy wiersz: [elapsedSeconds, val_col0, val_col1, ...] (null gdy brak pomiaru). */
+    val rows: List<List<Double?>>
+)
+
 object LiveMetricsCodec {
     const val PATH_SUBSCRIBE_LIVE = "/subscribe_live"
     const val PATH_UNSUBSCRIBE_LIVE = "/unsubscribe_live"
     const val PATH_LIVE_METRICS = "/live_metrics"
     const val PATH_LIVE_TRACE_BACKFILL = "/live_trace_backfill"
+    const val PATH_LIVE_METRICS_BACKFILL = "/live_metrics_backfill"
     const val PATH_PAUSE_RESUME_ACTIVITY = "/pause_resume_activity"
     const val PATH_STOP_ACTIVITY = "/stop_activity"
     const val CMD_PAUSE = "PAUSE"
@@ -153,6 +165,8 @@ object LiveMetricsCodec {
     const val STATUS_FINISHED = "FINISHED"
     const val LIVE_METRICS_INTERVAL_MS = 3_000L
     const val MAX_BACKFILL_POINTS = 1_500
+    const val MAX_METRICS_BACKFILL_SAMPLES = 300
+    const val METRICS_BUCKET_SECONDS = 3L
 
     private val gson = Gson()
 
@@ -179,6 +193,112 @@ object LiveMetricsCodec {
     fun encodeMetrics(payload: LiveMetricsPayload): ByteArray = gson.toJson(payload).toByteArray(Charsets.UTF_8)
 
     fun encodeBackfill(payload: LiveTraceBackfillPayload): ByteArray = gson.toJson(payload).toByteArray(Charsets.UTF_8)
+
+    fun encodeMetricsBackfill(payload: LiveMetricsBackfillPayload): ByteArray = gson.toJson(payload).toByteArray(Charsets.UTF_8)
+
+    private val METRIC_EXTRACTORS: List<Pair<String, (WorkoutPointEntity) -> Double?>> = listOf(
+        WorkoutSensor.HEART_RATE.id to { p -> p.bpm?.takeIf { it > 0 }?.toDouble() },
+        WorkoutSensor.SPEED_GPS.id to { p -> p.speedGps },
+        WorkoutSensor.SPEED_STEPS.id to { p -> p.speedSteps },
+        WorkoutSensor.ALTITUDE.id to { p -> p.altitude },
+        WorkoutSensor.STEPS_PER_MINUTE.id to { p -> p.stepsMin },
+        WorkoutSensor.CALORIES_PER_MINUTE.id to { p -> p.calorieMin },
+        WorkoutSensor.CALORIES_SUM.id to { p -> p.calorieSum },
+        WorkoutSensor.DISTANCE_GPS.id to { p -> p.distanceGps?.toDouble() },
+        WorkoutSensor.DISTANCE_STEPS.id to { p -> p.distanceSteps?.toDouble() },
+        WorkoutSensor.TOTAL_ASCENT.id to { p -> p.totalAscent },
+        WorkoutSensor.TOTAL_DESCENT.id to { p -> p.totalDescent },
+        WorkoutSensor.PRESSURE.id to { p -> p.pressure?.takeIf { it > 0.0 } }
+    )
+
+    /**
+     * Buduje kompaktowy kolumnowy pakiet historii metryk sprzed otwarcia / z czasu wygaszenia ekranu telefonu.
+     * Deduplikuje do kubełków 3 s i decymuje równomiernie do max [maxSamples] próbek (limit ~100 KB MessageClient).
+     */
+    fun buildMetricsBackfillPayload(
+        startTime: Long,
+        currentElapsedSeconds: Long,
+        points: List<WorkoutPointEntity>,
+        maxSamples: Int = MAX_METRICS_BACKFILL_SAMPLES
+    ): LiveMetricsBackfillPayload {
+        if (points.isEmpty() || maxSamples <= 0) {
+            return LiveMetricsBackfillPayload(
+                startTime = startTime,
+                currentElapsedSeconds = currentElapsedSeconds,
+                sampledStepSeconds = 0L,
+                columns = emptyList(),
+                rows = emptyList()
+            )
+        }
+
+        val byBucket = sortedMapOf<Long, Pair<Long, WorkoutPointEntity>>()
+        for (p in points) {
+            val hasMetric = METRIC_EXTRACTORS.any { (_, extract) -> extract(p) != null }
+            if (!hasMetric) continue
+            val elapsed = OrphanedWorkoutRecoveryManager.parseElapsedSeconds(p.time).coerceAtLeast(0L)
+            val bucket = elapsed / METRICS_BUCKET_SECONDS
+            byBucket[bucket] = elapsed to p
+        }
+
+        val bucketed = byBucket.values.toList()
+        if (bucketed.isEmpty()) {
+            return LiveMetricsBackfillPayload(
+                startTime = startTime,
+                currentElapsedSeconds = currentElapsedSeconds,
+                sampledStepSeconds = 0L,
+                columns = emptyList(),
+                rows = emptyList()
+            )
+        }
+
+        val sampled = if (bucketed.size <= maxSamples) {
+            bucketed
+        } else {
+            val step = (bucketed.size - 1).toDouble() / (maxSamples - 1).coerceAtLeast(1)
+            val indices = LinkedHashSet<Int>(maxSamples)
+            for (i in 0 until maxSamples) {
+                indices.add((i * step).toInt().coerceAtMost(bucketed.lastIndex))
+            }
+            indices.add(bucketed.lastIndex)
+            indices.map { bucketed[it] }
+        }
+
+        val activeColumns = METRIC_EXTRACTORS.filter { (_, extract) ->
+            sampled.any { (_, point) -> extract(point) != null }
+        }
+        if (activeColumns.isEmpty()) {
+            return LiveMetricsBackfillPayload(
+                startTime = startTime,
+                currentElapsedSeconds = currentElapsedSeconds,
+                sampledStepSeconds = 0L,
+                columns = emptyList(),
+                rows = emptyList()
+            )
+        }
+
+        val sampledStepSeconds = if (sampled.size >= 2) {
+            (1 until sampled.size).maxOf { (sampled[it].first - sampled[it - 1].first).coerceAtLeast(0L) }
+        } else {
+            0L
+        }
+
+        val rows = sampled.map { (elapsed, point) ->
+            ArrayList<Double?>(activeColumns.size + 1).apply {
+                add(elapsed.toDouble())
+                for ((_, extract) in activeColumns) {
+                    add(extract(point))
+                }
+            }
+        }
+
+        return LiveMetricsBackfillPayload(
+            startTime = startTime,
+            currentElapsedSeconds = currentElapsedSeconds,
+            sampledStepSeconds = sampledStepSeconds,
+            columns = activeColumns.map { it.first },
+            rows = rows
+        )
+    }
 
     /**
      * Buduje jednorazowy ślad GPS sprzed otwarcia ekranu na telefonie, zdecymowany równomiernie do

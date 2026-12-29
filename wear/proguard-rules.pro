@@ -38,6 +38,7 @@
 -keep class com.example.sportapp.presentation.settings.UserSettings { *; }
 -keep class com.example.sportapp.presentation.workout.LiveMetricsPayload { *; }
 -keep class com.example.sportapp.presentation.workout.LiveTraceBackfillPayload { *; }
+-keep class com.example.sportapp.presentation.workout.LiveMetricsBackfillPayload { *; }
 
 # Wear OS Tiles / Complications / Horologist / Ongoing Activity
 -keep class androidx.wear.tiles.** { *; }

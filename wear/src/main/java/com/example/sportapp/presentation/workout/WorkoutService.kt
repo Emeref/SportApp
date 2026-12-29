@@ -943,16 +943,33 @@ class WorkoutService : Service(), SensorEventListener {
                 points = LiveMetricsCodec.buildBackfillPoints(points)
             )
             val bytes = LiveMetricsCodec.encodeBackfill(payload)
+            val metricsPayload = LiveMetricsCodec.buildMetricsBackfillPayload(
+                startTime = startTimeMillis,
+                currentElapsedSeconds = totalSeconds,
+                points = points
+            )
+            val metricsBytes = if (metricsPayload.rows.isNotEmpty()) {
+                LiveMetricsCodec.encodeMetricsBackfill(metricsPayload)
+            } else {
+                null
+            }
             val messageClient = Wearable.getMessageClient(this@WorkoutService)
             val deliveredNodes = mutableListOf<String>()
             nodes.forEach { nodeId ->
                 try {
                     messageClient.sendMessage(nodeId, LiveMetricsCodec.PATH_LIVE_TRACE_BACKFILL, bytes).await()
+                    if (metricsBytes != null) {
+                        messageClient.sendMessage(nodeId, LiveMetricsCodec.PATH_LIVE_METRICS_BACKFILL, metricsBytes).await()
+                        Log.d(
+                            "WorkoutService",
+                            "Sent live metrics backfill to $nodeId (${metricsPayload.rows.size} rows, ${metricsBytes.size} B)"
+                        )
+                    }
                     deliveredNodes.add(nodeId)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w("WorkoutService", "Failed to send live trace backfill to $nodeId, will retry", e)
+                    Log.w("WorkoutService", "Failed to send live backfill to $nodeId, will retry", e)
                     liveSubscriptionRegistry.requeueBackfillIfActive(nodeId, System.currentTimeMillis())
                 }
             }

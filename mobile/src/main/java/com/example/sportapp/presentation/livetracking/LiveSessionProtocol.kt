@@ -2,6 +2,7 @@ package com.example.sportapp.presentation.livetracking
 
 import androidx.annotation.Keep
 import com.example.sportapp.data.db.LiveLocationPoint
+import com.example.sportapp.data.db.LiveMetricSampleEntity
 import com.google.gson.Gson
 import com.google.gson.JsonSyntaxException
 
@@ -24,12 +25,23 @@ data class LiveTraceBackfillPayload(
     val points: List<List<Double>>? = null
 )
 
+/** Jednorazowy backfill metryk z zegarka (`/live_metrics_backfill`) dla luk po wygaszeniu ekranu / późnego wejścia. */
+@Keep
+data class LiveMetricsBackfillPayload(
+    val startTime: Long = 0L,
+    val currentElapsedSeconds: Long = 0L,
+    val sampledStepSeconds: Long = 0L,
+    val columns: List<String>? = null,
+    val rows: List<List<Double?>>? = null
+)
+
 object LiveSessionProtocol {
     const val PATH_WORKOUT_DATA = "/workout_data"
     const val PATH_SUBSCRIBE_LIVE = "/subscribe_live"
     const val PATH_UNSUBSCRIBE_LIVE = "/unsubscribe_live"
     const val PATH_LIVE_METRICS = "/live_metrics"
     const val PATH_LIVE_TRACE_BACKFILL = "/live_trace_backfill"
+    const val PATH_LIVE_METRICS_BACKFILL = "/live_metrics_backfill"
     const val PATH_PAUSE_RESUME_ACTIVITY = "/pause_resume_activity"
     const val PATH_STOP_ACTIVITY = "/stop_activity"
     const val CMD_PAUSE = "PAUSE"
@@ -93,6 +105,50 @@ object LiveSessionProtocol {
         gson.fromJson(String(bytes, Charsets.UTF_8), LiveTraceBackfillPayload::class.java)
     } catch (e: JsonSyntaxException) {
         null
+    }
+
+    fun parseMetricsBackfill(bytes: ByteArray): LiveMetricsBackfillPayload? = try {
+        gson.fromJson(String(bytes, Charsets.UTF_8), LiveMetricsBackfillPayload::class.java)
+    } catch (e: JsonSyntaxException) {
+        null
+    }
+
+    fun buildBackfillMetricSamples(
+        payload: LiveMetricsBackfillPayload,
+        sessionStartTime: Long,
+        receiptMillis: Long
+    ): List<LiveMetricSampleEntity> {
+        val columns = payload.columns
+        val rows = payload.rows
+        if (sessionStartTime <= 0L || columns.isNullOrEmpty() || rows.isNullOrEmpty()) {
+            return emptyList()
+        }
+        val byBucket = sortedMapOf<Int, LiveMetricSampleEntity>()
+        for (row in rows) {
+            val rawElapsed = row.firstOrNull() ?: continue
+            if (!rawElapsed.isFinite()) continue
+            val elapsed = rawElapsed.toLong().coerceAtLeast(0L)
+            val rawMap = LinkedHashMap<String, Double>()
+            for (colIdx in columns.indices) {
+                val value = row.getOrNull(colIdx + 1) ?: continue
+                if (value.isFinite()) {
+                    rawMap[columns[colIdx]] = value
+                }
+            }
+            if (rawMap.isEmpty()) continue
+            val estimatedRecordedAt = (receiptMillis - (payload.currentElapsedSeconds - elapsed).coerceAtLeast(0L) * 1000L)
+                .coerceAtLeast(sessionStartTime)
+            val parsed = LiveMetricParser.parseMetrics(
+                metrics = emptyMap(),
+                elapsedSeconds = elapsed,
+                recordedAtMillis = estimatedRecordedAt,
+                rawMetrics = rawMap
+            )
+            if (!parsed.hasAnyMetric()) continue
+            val entity = parsed.toEntity(sessionStartTime)
+            byBucket[entity.elapsedBucket] = entity
+        }
+        return byBucket.values.toList()
     }
 
     /**

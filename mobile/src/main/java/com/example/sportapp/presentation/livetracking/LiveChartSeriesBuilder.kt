@@ -81,10 +81,14 @@ object LiveChartSeriesBuilder {
         else -> null
     }
 
-    fun hasTimeGaps(samples: List<LiveMetricSampleEntity>): Boolean {
+    fun hasTimeGaps(
+        samples: List<LiveMetricSampleEntity>,
+        gapThresholdSeconds: Long = TIME_GAP_THRESHOLD_SECONDS
+    ): Boolean {
         if (samples.size < 2) return false
+        val threshold = gapThresholdSeconds.coerceAtLeast(TIME_GAP_THRESHOLD_SECONDS)
         for (i in 1 until samples.size) {
-            if (samples[i].elapsedSeconds - samples[i - 1].elapsedSeconds > TIME_GAP_THRESHOLD_SECONDS) {
+            if (samples[i].elapsedSeconds - samples[i - 1].elapsedSeconds > threshold) {
                 return true
             }
         }

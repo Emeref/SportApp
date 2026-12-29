@@ -39,6 +39,7 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -929,6 +930,189 @@ class LiveTrackingViewModelTest {
             assertEquals(150f, bpmCard.latestValue)
         } finally {
             db.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `applyMetricsBackfill fills pre-open and ON_STOP sleep gaps in Room without overwriting live samples`() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .setQueryExecutor { it.run() }
+            .setTransactionExecutor { it.run() }
+            .build()
+        try {
+            val dao = db.liveMetricSampleDao()
+            val sessionStart = 88_000L
+            runBlocking {
+                // Existing live samples captured around an ON_STOP sleep gap (90s .. 600s)
+                dao.upsert(LiveMetricSampleEntity(sessionStart, elapsedBucket = 30, elapsedSeconds = 90L, recordedAtMillis = 90_000L, bpm = 155f))
+                dao.upsert(LiveMetricSampleEntity(sessionStart, elapsedBucket = 200, elapsedSeconds = 600L, recordedAtMillis = 600_000L, bpm = 148f))
+            }
+
+            val vm = createViewModel(
+                context = context,
+                liveMetricSampleDao = dao,
+                computationDispatcher = dispatcher,
+                ioDispatcher = dispatcher,
+                clock = { 605_000L }
+            )
+            vm.setSelectedTab(LiveTrackingTab.CHARTS)
+            vm.processDataMap(
+                com.google.android.gms.wearable.DataMap().apply {
+                    putLong("startTime", sessionStart)
+                    putLong("timestamp", 600_000L)
+                    putString("status", "ACTIVE")
+                    putBoolean("isFinished", false)
+                }
+            )
+            awaitCondition(dispatcher) { vm.liveChartsUiState.value.hasTimeGaps }
+            assertTrue(vm.liveChartsUiState.value.hasTimeGaps)
+
+            val backfillRows = (0..200).map { bucket ->
+                val sec = bucket * 3L
+                listOf<Double?>(sec.toDouble(), (120 + (bucket % 20)).toDouble(), 10.5)
+            }
+            val backfillPayload = LiveMetricsBackfillPayload(
+                startTime = sessionStart,
+                currentElapsedSeconds = 600L,
+                sampledStepSeconds = 3L,
+                columns = listOf("bpm", "calorieMin"),
+                rows = backfillRows
+            )
+
+            runBlocking {
+                vm.applyMetricsBackfill(backfillPayload, receiptMillis = 605_000L)
+            }
+            awaitCondition(dispatcher) { vm.liveChartsUiState.value.totalSampleCount == 201 }
+
+            assertFalse(vm.liveChartsUiState.value.hasTimeGaps)
+            val bpmCard = vm.liveChartsUiState.value.cards.first { it.spec.id == LiveChartCatalog.CHART_ID_BPM }
+            assertEquals(LiveChartSeriesBuilder.LIVE_MAX_POINTS, bpmCard.pointCount)
+            assertEquals(148f, bpmCard.latestValue)
+
+            // Verify IGNORE semantics: existing live sample at bucket 30 kept its live bpm (155f)
+            val samples = runBlocking {
+                dao.observeSessionSamples(sessionStart).first { it.size == 201 }
+            }
+            assertEquals(201, samples.size)
+            assertEquals(155f, samples.first { it.elapsedBucket == 30 }.bpm)
+            assertEquals(120f, samples.first { it.elapsedBucket == 0 }.bpm)
+            assertEquals(10.5f, samples.first { it.elapsedBucket == 100 }.calorieMin)
+        } finally {
+            db.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `applyMetricsBackfill ignores mismatched session, adopts startTime on late open, and avoids false gap banner on 4h backfill`() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            val vm = createViewModel(
+                computationDispatcher = dispatcher,
+                ioDispatcher = dispatcher,
+                clock = { 14_400_000L }
+            )
+            vm.setSelectedTab(LiveTrackingTab.CHARTS)
+
+            val fourHourPayload = LiveMetricsBackfillPayload(
+                startTime = 99_000L,
+                currentElapsedSeconds = 14_399L,
+                sampledStepSeconds = 48L,
+                columns = listOf("bpm", "distanceGps"),
+                rows = listOf(
+                    listOf(0.0, 120.0, 0.0),
+                    listOf(48.0, 130.0, 150.0),
+                    listOf(96.0, 140.0, 310.0)
+                )
+            )
+
+            // Adopts startTime on late open before DataClient arrives
+            runBlocking {
+                vm.applyMetricsBackfill(fourHourPayload, receiptMillis = 14_400_000L)
+            }
+            dispatcher.scheduler.runCurrent()
+            assertEquals(3, vm.liveChartsUiState.value.totalSampleCount)
+            assertFalse(vm.liveChartsUiState.value.hasTimeGaps)
+
+            // Mismatched session backfill is ignored
+            val wrongSession = LiveMetricsBackfillPayload(
+                startTime = 11_111L,
+                currentElapsedSeconds = 10L,
+                sampledStepSeconds = 3L,
+                columns = listOf("bpm"),
+                rows = listOf(listOf(3.0, 199.0))
+            )
+            runBlocking {
+                vm.applyMetricsBackfill(wrongSession, receiptMillis = 14_405_000L)
+            }
+            dispatcher.scheduler.runCurrent()
+            assertEquals(3, vm.liveChartsUiState.value.totalSampleCount)
+            val bpmCard = vm.liveChartsUiState.value.cards.first { it.spec.id == LiveChartCatalog.CHART_ID_BPM }
+            assertEquals(140f, bpmCard.latestValue)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `liveSubscriptionJob re-requests backfill when recovering from stale signal over 15s`() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        var nowMs = 100_000L
+        val sentPayloads = mutableListOf<String>()
+        val fakeNode = mockk<com.google.android.gms.wearable.Node> {
+            every { id } returns "watch-node-1"
+        }
+        coEvery { WearNodeResolver.resolveReachableWatchNodes(any()) } returns listOf(fakeNode)
+        val capturingMessageClient = mockk<MessageClient>(relaxed = true) {
+            every { addListener(any()) } returns Tasks.forResult(null)
+            every { removeListener(any()) } returns Tasks.forResult(true)
+            every { sendMessage(any(), any(), any()) } answers {
+                val path = secondArg<String>()
+                val data = thirdArg<ByteArray?>()
+                if (path == LiveSessionProtocol.PATH_SUBSCRIBE_LIVE) {
+                    sentPayloads.add(data?.let { String(it, Charsets.UTF_8) } ?: "")
+                }
+                Tasks.forResult(1)
+            }
+        }
+        every { Wearable.getMessageClient(any<Context>()) } returns capturingMessageClient
+
+        try {
+            val vm = createViewModel(
+                computationDispatcher = dispatcher,
+                ioDispatcher = dispatcher,
+                clock = { nowMs }
+            )
+            vm.setScreenVisible(true)
+            vm.processLiveMetrics(
+                LiveMetricsPayload(nowMs, 77_000L, 1L, "00:03", "ACTIVE", mapOf("bpm" to "140"))
+            )
+            dispatcher.scheduler.runCurrent()
+            // Initial subscribe requests backfill ("1")
+            assertEquals(listOf("1"), sentPayloads)
+
+            // Cross >15s stale threshold before next 25s renew tick
+            nowMs = 120_000L
+            dispatcher.scheduler.advanceTimeBy(16_000L)
+            dispatcher.scheduler.runCurrent()
+            assertTrue(vm.liveChartsUiState.value.isSignalStale)
+
+            // Advance to next 25s renew tick -> must request backfill ("1") again because stale!
+            dispatcher.scheduler.advanceTimeBy(10_000L)
+            dispatcher.scheduler.runCurrent()
+            assertTrue("Expected renew while stale to send backfill=1, got $sentPayloads", sentPayloads.size >= 2)
+            assertEquals("1", sentPayloads.last())
+        } finally {
             Dispatchers.resetMain()
         }
     }
