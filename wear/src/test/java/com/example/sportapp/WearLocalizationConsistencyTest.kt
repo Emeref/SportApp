@@ -99,7 +99,14 @@ class WearLocalizationConsistencyTest {
         assertFalse(TextsWearEN.PERM_CONTINUE_WITHOUT.endsWith(" without"))
         assertEquals("Wersja", TextsWearPL.SETTINGS_VERSION)
         assertEquals("Version", TextsWearEN.SETTINGS_VERSION)
-        assertEquals("0.1.0", BuildConfig.VERSION_NAME)
+        assertTrue(
+            "VERSION_NAME must match SemVer MAJOR.MINOR.PATCH, got ${BuildConfig.VERSION_NAME}",
+            BuildConfig.VERSION_NAME.matches(Regex("""^\d+\.\d+\.\d+$"""))
+        )
+        assertTrue(
+            "Wear VERSION_CODE must be in 20001..29999, got ${BuildConfig.VERSION_CODE}",
+            BuildConfig.VERSION_CODE in 20_001..29_999
+        )
 
         for ((lang, texts) in allLanguages) {
             assertTrue("MENU_SPORT too long in $lang", texts.MENU_SPORT.length <= 16)

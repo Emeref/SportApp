@@ -15,7 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.sportapp.BuildConfig
 import com.example.sportapp.LocalWearTexts
 import com.example.sportapp.TextsWearPL
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,7 +34,14 @@ class WearSettingsVersionUiTest {
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
 
-        assertEquals("0.1.0", BuildConfig.VERSION_NAME)
+        assertTrue(
+            "VERSION_NAME must match SemVer MAJOR.MINOR.PATCH, got ${BuildConfig.VERSION_NAME}",
+            BuildConfig.VERSION_NAME.matches(Regex("""^\d+\.\d+\.\d+$"""))
+        )
+        assertTrue(
+            "Wear VERSION_CODE must be in 20001..29999, got ${BuildConfig.VERSION_CODE}",
+            BuildConfig.VERSION_CODE in 20_001..29_999
+        )
         composeTestRule.setContent {
             CompositionLocalProvider(LocalWearTexts provides TextsWearPL) {
                 SettingsScreen(

@@ -317,7 +317,14 @@ class SettingsAndDetailFeatureFlagsUiTest {
 
     @Test
     fun `SettingsScreen displays app version below logos`() {
-        org.junit.Assert.assertEquals("0.1.0", com.example.sportapp.BuildConfig.VERSION_NAME)
+        org.junit.Assert.assertTrue(
+            "VERSION_NAME must match SemVer MAJOR.MINOR.PATCH, got ${com.example.sportapp.BuildConfig.VERSION_NAME}",
+            com.example.sportapp.BuildConfig.VERSION_NAME.matches(Regex("""^\d+\.\d+\.\d+$"""))
+        )
+        org.junit.Assert.assertTrue(
+            "Mobile VERSION_CODE must be in 10001..19999, got ${com.example.sportapp.BuildConfig.VERSION_CODE}",
+            com.example.sportapp.BuildConfig.VERSION_CODE in 10_001..19_999
+        )
         composeTestRule.setContent {
             CompositionLocalProvider(
                 LocalMobileTexts provides TextsMobilePL,
