@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -49,6 +50,8 @@ class WorkoutDefinitionViewModelTest {
         context = ApplicationProvider.getApplicationContext()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
+            .setQueryExecutor { it.run() }
+            .setTransactionExecutor { it.run() }
             .build()
         syncManager = mockk(relaxed = true) {
             coEvery { syncDefinitions(any()) } returns Unit
@@ -186,5 +189,84 @@ class WorkoutDefinitionViewModelTest {
         assertEquals(3, defDao.getDefinitionById(existingId)!!.sortOrder)
         val created = all.first { it.name == "Pływanie" }
         assertEquals(4, created.sortOrder)
+    }
+
+    @Test
+    fun `deleteDefinition removes temporary TEST definitions, restores contiguous sortOrder and syncs clean baseline list`() = runBlocking {
+        val defDao = db.workoutDefinitionDao()
+        val syncedLists = CopyOnWriteArrayList<List<WorkoutDefinition>>()
+        val recordingSyncManager = mockk<WorkoutDefinitionSyncManager>(relaxed = true) {
+            coEvery { syncDefinitions(any()) } answers {
+                syncedLists.add(firstArg())
+                Unit
+            }
+        }
+
+        defDao.insertDefinition(
+            WorkoutDefinition(
+                name = "Rower",
+                iconName = "DirectionsBike",
+                sensors = listOf(SensorConfig(WorkoutSensor.DISTANCE_GPS.id, true, true)),
+                baseType = BaseType.CYCLING,
+                sortOrder = 0
+            )
+        )
+        defDao.insertDefinition(
+            WorkoutDefinition(
+                name = "Spacer",
+                iconName = "DirectionsWalk",
+                sensors = listOf(SensorConfig(WorkoutSensor.STEPS.id, true, true)),
+                baseType = BaseType.WALKING,
+                sortOrder = 1
+            )
+        )
+
+        val vm = WorkoutDefinitionViewModel(
+            dao = defDao,
+            syncManager = recordingSyncManager,
+            mobileSettingsManager = settingsManager,
+            context = context
+        )
+        awaitCondition { vm.definitions.value.size == 2 }
+
+        vm.saveDefinition(
+            WorkoutDefinition(
+                id = 0L,
+                name = "TEST_LIVE_GPS",
+                iconName = "DirectionsRun",
+                sensors = listOf(SensorConfig(WorkoutSensor.DISTANCE_GPS.id, true, true)),
+                baseType = BaseType.OTHER
+            )
+        )
+        awaitCondition { defDao.getAllDefinitionsOnce().size == 3 && vm.definitions.value.size == 3 }
+
+        vm.saveDefinition(
+            WorkoutDefinition(
+                id = 0L,
+                name = "TEST_LIVE_INDOOR",
+                iconName = "FitnessCenter",
+                sensors = listOf(SensorConfig(WorkoutSensor.HEART_RATE.id, true, true)),
+                baseType = BaseType.OTHER
+            )
+        )
+        awaitCondition { defDao.getAllDefinitionsOnce().size == 4 && vm.definitions.value.size == 4 }
+
+        val tempDefs = defDao.getAllDefinitionsOnce().filter { it.name.startsWith("TEST_") }
+        assertEquals(2, tempDefs.size)
+        tempDefs.forEach { vm.deleteDefinition(it) }
+
+        awaitCondition {
+            defDao.getAllDefinitionsOnce().size == 2 &&
+                syncedLists.lastOrNull()?.map { it.name } == listOf("Rower", "Spacer")
+        }
+
+        val finalDb = defDao.getAllDefinitionsOnce()
+        assertEquals(listOf("Rower", "Spacer"), finalDb.map { it.name })
+        assertEquals(listOf(0, 1), finalDb.map { it.sortOrder })
+        assertTrue(finalDb.none { it.name.startsWith("TEST_") })
+
+        val lastSynced = syncedLists.last()
+        assertEquals(listOf("Rower", "Spacer"), lastSynced.map { it.name })
+        assertEquals(listOf(0, 1), lastSynced.map { it.sortOrder })
     }
 }
