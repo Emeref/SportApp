@@ -4,6 +4,24 @@ Wszystkie istotne zmiany w aplikacji SportApp (`:mobile` i `:wear`) są dokument
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-30
+
+### Dodano
+- Deterministyczny silnik filtracji wysokości `ElevationProcessor` w `:wear` i `:mobile`: filtr medianowy (okno 5 próbek), 3-próbkowy warmup punktu odniesienia, limit prędkości pionowej zakotwiczony na poprzedniej medianie (`2.5 m/s`; `5.0 m/s` dla `Skiing`/`Snowboarding`), czasowa EMA zależna od `dt` (`τ = 4.4814 s`, `α = 0.20` przy 1 Hz), kierunkowa histereza (`FLAT`/`ASCENDING`/`DESCENDING`, próg `3.0 m` dla barometru i `5.0 m` dla samego GPS) oraz bramkowanie postoju z 10 s re-anchorem dryftu pogodowego (wyłączone dla sportów pionowych: `StairClimbing`, `StairClimbingMachine`, `RockClimbing`, `Bouldering`).
+- Przebudowany, współdzielony algorytmicznie `AltitudeManager` (`:wear` i `:mobile`): kalibracja offsetu barometru dopiero po 3 stabilnych fixach GPS (`verticalAccuracyMeters <= 15 m`), preferencja `Location.mslAltitudeMeters` na API 34+, blokada spójności układu odniesienia (MSL vs WGS84 bez skoków geoidy), odrzucanie nieprawidłowych `verticalAccuracyMeters <= 0f / NaN`, fallback po 5 fixach w kanionie miejskim z zachowaniem wcześniejszych precyzyjnych próbek, podsekundowa mediana(5) ciśnienia z czyszczeniem na granicy pauzy, powolna kompensacja dryftu pogodowego (`<= 0.02 m`/fix przy dokładności `<= 10 m`) oraz automatyczny fallback na wysokość GPS (`<= 35 m`) przy braku barometru.
+- Funkcja lokalnego (100% offline, bez zewnętrznego DEM) przeliczania przewyższeń historycznego treningu na ekranie szczegółów (`ActivityDetailScreen` / `ActivityDetailViewModel`): ikona `Przelicz przewyższenia` z dialogiem potwierdzenia, atomowa transakcja Room aktualizująca `workouts`, `workout_points` oraz `workout_laps` (auto-lapy i odcinki ręczne) oraz pełna lokalizacja w 7 językach `MobileTexts`.
+- Nowe i rozszerzone testy jednostkowe/integracyjne: `ElevationProcessorTest`, `AltitudeManagerTest`, `ElevationAndRecalculationTest`, `ActivityDetailViewModelTest`, `WorkoutMathTest`, `OrphanedWorkoutRecoveryTest` i `MobileLocalizationConsistencyTest` (`228/228` zielonych: `167` `:mobile`, `61` `:wear`).
+
+### Zmieniono
+- Podniesiono wersję aplikacji w `gradle.properties` do `0.4.0` (`APP_BASE_VERSION_CODE=4`: `:mobile = 10004`, `:wear = 20004`).
+- Ujednolicono obliczanie przewyższeń we wszystkich punktach aplikacji przez `ElevationProcessor`: `WorkoutService`, `WorkoutLogger`, `WorkoutMath`, `OrphanedWorkoutRecoveryManager` (`:wear`) oraz `SessionRepository`, `GpxImporter` i `WorkoutRepository.trimWorkout` (`:mobile`); podniesiono progi histerezy w `AppConstants` (`ELEVATION_THRESHOLD_BAROMETER = 3.0`, `ELEVATION_THRESHOLD_GPS = 5.0`).
+- Zaktualizowano [agents.md](agents.md) o zasadę usuwania lokalnych instalatorów z `/releases/` natychmiast po zweryfikowanym wgraniu wszystkich 4 APK na Dysk Google (`SportApp_Wersje`), oraz zapisano zatwierdzony plan `ELEVATION_AND_PHONE_WORKOUT_PLAN.md` (z 4-tygodniowym checkpointem empirycznym dla przewyższeń ~`2027-01-27`).
+
+### Naprawiono
+- Zawyżone sumy podejść i zejść (`totalAscent`/`totalDescent`) na trasach z szumem barometru, podmuchami wiatru oraz podczas postoju.
+- `WorkoutService` / `WorkoutLogger`: zachowanie granic pauzy/wznowienia w `performSave()`, synchronizacja `elevationLock`, brak fałszywego postoju po zakończeniu kalibracyjnego GPS oraz poprawne zapisywanie `minAltitude`.
+- `GpxImporter`: przypisywanie właściwego `baseType = definition.baseType` do zaimportowanego `WorkoutEntity` oraz uwzględnianie rzeczywistego `dt` nad lukami bez wysokości.
+
 ## [0.3.0] - 2026-12-29
 
 ### Dodano
