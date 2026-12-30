@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -67,6 +68,7 @@ class SettingsManager @Inject constructor(
         private val WATCH_STATS_PERIOD_KEY = stringPreferencesKey("watch_stats_period")
         private val WATCH_STATS_CUSTOM_DAYS_KEY = intPreferencesKey("watch_stats_custom_days")
         private val ACTIVE_ICON_TIER_KEY = intPreferencesKey("active_icon_tier")
+        private val ELEVATION_MIGRATION_VERSION_KEY = intPreferencesKey("elevation_migration_version")
         
         val Orange = Color(0xFFFFA500)
     }
@@ -193,6 +195,16 @@ class SettingsManager @Inject constructor(
             preferences[ACTIVE_ICON_TIER_KEY] = tier
         }
         iconManager.setActiveTier(tier)
+    }
+
+    suspend fun getElevationMigrationVersion(): Int {
+        return context.dataStore.data.first()[ELEVATION_MIGRATION_VERSION_KEY] ?: 0
+    }
+
+    suspend fun setElevationMigrationVersion(version: Int) {
+        context.dataStore.edit { preferences ->
+            preferences[ELEVATION_MIGRATION_VERSION_KEY] = version
+        }
     }
 }
 

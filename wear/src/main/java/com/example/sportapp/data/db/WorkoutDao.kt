@@ -14,6 +14,9 @@ interface WorkoutDao {
     @Query("SELECT * FROM workouts ORDER BY startTime DESC")
     fun getAllWorkouts(): Flow<List<WorkoutEntity>>
 
+    @Query("SELECT * FROM workouts WHERE isFinished = 1 ORDER BY startTime DESC")
+    suspend fun getAllFinishedWorkoutsOnce(): List<WorkoutEntity>
+
     @Query("SELECT * FROM workouts WHERE id = :id")
     suspend fun getWorkoutById(id: Long): WorkoutEntity?
 
@@ -81,5 +84,53 @@ interface WorkoutDao {
             deleteWorkoutWithPoints(match.id)
         }
         return matches.size
+    }
+
+    @Query("UPDATE workouts SET totalAscent = :totalAscent, totalDescent = :totalDescent, maxAltitude = :maxAltitude, minAltitude = :minAltitude WHERE id = :id")
+    suspend fun updateWorkoutElevationFields(
+        id: Long,
+        totalAscent: Double?,
+        totalDescent: Double?,
+        maxAltitude: Double?,
+        minAltitude: Double?
+    ): Int
+
+    @Transaction
+    suspend fun updateWorkoutElevationWithPoints(
+        workout: WorkoutEntity,
+        updatedPoints: List<WorkoutPointEntity>
+    ): Boolean {
+        val updatedRows = updateWorkoutElevationFields(
+            id = workout.id,
+            totalAscent = workout.totalAscent,
+            totalDescent = workout.totalDescent,
+            maxAltitude = workout.maxAltitude,
+            minAltitude = workout.minAltitude
+        )
+        if (updatedRows == 0) return false
+        if (updatedPoints.isNotEmpty()) {
+            insertPoints(updatedPoints)
+        }
+        return true
+    }
+
+    @Transaction
+    suspend fun restoreWorkoutBackup(
+        originalWorkout: WorkoutEntity,
+        originalPoints: List<WorkoutPointEntity>
+    ): Boolean {
+        val updatedRows = updateWorkoutElevationFields(
+            id = originalWorkout.id,
+            totalAscent = originalWorkout.totalAscent,
+            totalDescent = originalWorkout.totalDescent,
+            maxAltitude = originalWorkout.maxAltitude,
+            minAltitude = originalWorkout.minAltitude
+        )
+        if (updatedRows == 0) return false
+        deletePointsForWorkout(originalWorkout.id)
+        if (originalPoints.isNotEmpty()) {
+            insertPoints(originalPoints)
+        }
+        return true
     }
 }

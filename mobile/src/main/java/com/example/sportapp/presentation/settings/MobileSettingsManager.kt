@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.sportapp.data.FailedElevationMigrationItem
 import com.example.sportapp.data.WearNodeResolver
 import com.example.sportapp.healthconnect.ConflictResolutionPolicy
 import com.google.android.gms.wearable.PutDataMapRequest
@@ -47,6 +48,8 @@ class MobileSettingsManager @Inject constructor(@ApplicationContext private val 
         private val CONFLICT_POLICY = stringPreferencesKey("conflict_policy")
         private val ACTIVE_ICON_TIER = intPreferencesKey("active_icon_tier")
         private val TEST_BILLING_UNLOCKED = booleanPreferencesKey("test_billing_unlocked")
+        private val ELEVATION_MIGRATION_VERSION = intPreferencesKey("elevation_migration_version")
+        private val ELEVATION_MIGRATION_FAILED_JSON = stringPreferencesKey("elevation_migration_failed_json")
     }
 
     val settingsFlow: Flow<MobileSettingsState> = context.dataStore.data.map { preferences ->
@@ -232,6 +235,47 @@ class MobileSettingsManager @Inject constructor(@ApplicationContext private val 
     suspend fun updateTestBillingUnlocked(unlocked: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[TEST_BILLING_UNLOCKED] = unlocked
+        }
+    }
+
+    suspend fun getElevationMigrationVersion(): Int {
+        return context.dataStore.data.first()[ELEVATION_MIGRATION_VERSION] ?: 0
+    }
+
+    suspend fun setElevationMigrationVersion(version: Int) {
+        context.dataStore.edit { preferences ->
+            preferences[ELEVATION_MIGRATION_VERSION] = version
+        }
+    }
+
+    val elevationMigrationFailedReportFlow: Flow<List<FailedElevationMigrationItem>> =
+        context.dataStore.data.map { preferences ->
+            val json = preferences[ELEVATION_MIGRATION_FAILED_JSON]
+            if (json.isNullOrBlank()) {
+                emptyList()
+            } else {
+                try {
+                    val type = object : TypeToken<List<FailedElevationMigrationItem>>() {}.type
+                    gson.fromJson<List<FailedElevationMigrationItem>>(json, type) ?: emptyList()
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+        }
+
+    suspend fun saveElevationMigrationFailedReport(items: List<FailedElevationMigrationItem>) {
+        context.dataStore.edit { preferences ->
+            if (items.isEmpty()) {
+                preferences.remove(ELEVATION_MIGRATION_FAILED_JSON)
+            } else {
+                preferences[ELEVATION_MIGRATION_FAILED_JSON] = gson.toJson(items)
+            }
+        }
+    }
+
+    suspend fun clearElevationMigrationFailedReport() {
+        context.dataStore.edit { preferences ->
+            preferences.remove(ELEVATION_MIGRATION_FAILED_JSON)
         }
     }
 }

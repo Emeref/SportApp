@@ -406,7 +406,9 @@ class FeatureFlagGatingTest {
                 liveLocationDao = liveLocationDao,
                 settingsManager = mockk<MobileSettingsManager>(relaxed = true) {
                     every { settingsFlow } returns flowOf(MobileSettingsState())
+                    every { elevationMigrationFailedReportFlow } returns flowOf(emptyList())
                 },
+                elevationMigrationManager = mockk(relaxed = true),
                 featureFlagProvider = StaticFeatureFlagProvider(AppFeatureFlags(isLiveTrackingEnabled = false))
             )
 

@@ -652,12 +652,10 @@ object TextsMobileDE : MobileTexts {
     override val LIVE_CHARTS_GAP_HINT = "Das Diagramm zeigt Zeiträume mit aktivem Bildschirm"
     override val LIVE_CHARTS_NO_ENABLED = "Keine Diagramme für diese Aktivität aktiviert"
 
-    // Elevation recalculation (offline)
-    override val DETAIL_RECALC_ELEVATION = "Höhenmeter neu berechnen"
-    override val DETAIL_RECALC_ELEVATION_DESC = "Auf- und Abstieg für dieses Training mit dem verbesserten Höhenfilter aus den gespeicherten Punkten neu berechnen? Zusammenfassung und Runden werden lokal aktualisiert."
-    override val DETAIL_RECALC_ELEVATION_CONFIRM = "Berechnen"
-    override val DETAIL_RECALC_ELEVATION_NO_DATA = "Keine Höhendaten zum Neuberechnen"
-    override val DETAIL_RECALC_ELEVATION_ERROR = "Höhenmeter konnten nicht neu berechnet werden"
-    override fun detailRecalcElevationSuccess(ascentMeters: Int, descentMeters: Int) =
-        "Höhenmeter aktualisiert: +$ascentMeters m / -$descentMeters m"
+    // Automatic elevation migration
+    override val ELEVATION_MIGRATION_IN_PROGRESS = "Höhendaten werden aktualisiert..."
+    override fun elevationMigrationSuccess(count: Int) =
+        if (count == 1) "Höhenmeter für 1 Aktivität neu berechnet" else "Höhenmeter für $count Aktivitäten neu berechnet"
+    override val ELEVATION_MIGRATION_PARTIAL_TITLE = "Einige Aktivitäten nicht neu berechnet"
+    override val ELEVATION_MIGRATION_PARTIAL_DESC = "Das System hat die Höhendaten für folgende Aktivitäten nicht neu berechnet und die Originalwerte wiederhergestellt:"
 }

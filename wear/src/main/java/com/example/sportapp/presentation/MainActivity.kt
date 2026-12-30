@@ -45,6 +45,7 @@ import com.example.sportapp.presentation.theme.SportAppTheme
 import com.example.sportapp.presentation.workout.DynamicWorkoutScreen
 import com.example.sportapp.presentation.workout.OrphanedWorkoutRecoveryManager
 import com.example.sportapp.presentation.workout.RecoveryOutcome
+import com.example.sportapp.presentation.workout.WearElevationMigrationManager
 import com.example.sportapp.presentation.workout.WorkoutService
 import com.example.sportapp.presentation.workout.WorkoutSummaryScreen
 import com.google.gson.Gson
@@ -68,6 +69,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var orphanedWorkoutRecoveryManager: OrphanedWorkoutRecoveryManager
+
+    @Inject
+    lateinit var wearElevationMigrationManager: WearElevationMigrationManager
 
     private val ambientCallback = object : AmbientLifecycleObserver.AmbientLifecycleCallback {
         override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
@@ -201,6 +205,7 @@ class MainActivity : ComponentActivity() {
                         }
                         else -> Unit
                     }
+                    wearElevationMigrationManager.triggerMigrationIfNeeded()
                 }
             }
 

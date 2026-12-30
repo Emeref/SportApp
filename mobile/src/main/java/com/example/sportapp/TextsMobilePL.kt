@@ -656,12 +656,10 @@ object TextsMobilePL : MobileTexts {
     override val LIVE_CHARTS_GAP_HINT = "Wykres obejmuje okresy z aktywnym ekranem telefonu"
     override val LIVE_CHARTS_NO_ENABLED = "Brak włączonych wykresów dla tej aktywności"
 
-    // Elevation recalculation (offline)
-    override val DETAIL_RECALC_ELEVATION = "Przelicz przewyższenia"
-    override val DETAIL_RECALC_ELEVATION_DESC = "Przeliczyć sumę podejść i zejść dla tego treningu nowym filtrem wysokości na podstawie zapisanych punktów? Podsumowanie oraz odcinki zostaną zaktualizowane lokalnie."
-    override val DETAIL_RECALC_ELEVATION_CONFIRM = "Przelicz"
-    override val DETAIL_RECALC_ELEVATION_NO_DATA = "Brak danych wysokości do przeliczenia"
-    override val DETAIL_RECALC_ELEVATION_ERROR = "Nie udało się przeliczyć przewyższeń"
-    override fun detailRecalcElevationSuccess(ascentMeters: Int, descentMeters: Int) =
-        "Zaktualizowano przewyższenia: +$ascentMeters m / -$descentMeters m"
+    // Automatic elevation migration
+    override val ELEVATION_MIGRATION_IN_PROGRESS = "Aktualizowanie danych przewyższeń..."
+    override fun elevationMigrationSuccess(count: Int) =
+        if (count == 1) "Przeliczono przewyższenia dla 1 aktywności" else "Przeliczono przewyższenia dla $count aktywności"
+    override val ELEVATION_MIGRATION_PARTIAL_TITLE = "Nie przeliczono części aktywności"
+    override val ELEVATION_MIGRATION_PARTIAL_DESC = "System nie przeliczył danych przewyższeń dla poniższych aktywności i przywrócił ich oryginalne wartości:"
 }

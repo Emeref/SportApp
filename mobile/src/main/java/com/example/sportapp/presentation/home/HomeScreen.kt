@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
@@ -22,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.MobileTexts
 import com.example.sportapp.R
@@ -32,6 +35,9 @@ import com.example.sportapp.presentation.getAppLogoRes
 import com.example.sportapp.presentation.settings.ReportingPeriod
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -47,6 +53,9 @@ fun HomeScreen(
     val featureFlags = LocalFeatureFlags.current
     val stats by viewModel.stats.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
+    val isElevationMigrating by viewModel.isElevationMigrating.collectAsStateWithLifecycle()
+    val elevationMigrationSuccessCount by viewModel.elevationMigrationSuccessCount.collectAsStateWithLifecycle()
+    val elevationMigrationFailedItems by viewModel.elevationMigrationFailedItems.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsState()
     val locationDefinitions by viewModel.locationDefinitions.collectAsState()
     val activeWorkoutData by viewModel.activeWorkoutData.collectAsState()
@@ -92,6 +101,55 @@ fun HomeScreen(
             }
             snackbarHostState.showSnackbar(message)
         }
+    }
+
+    LaunchedEffect(elevationMigrationSuccessCount) {
+        val count = elevationMigrationSuccessCount
+        if (count != null && count > 0) {
+            try {
+                snackbarHostState.showSnackbar(texts.elevationMigrationSuccess(count))
+            } finally {
+                viewModel.consumeElevationMigrationSuccess()
+            }
+        }
+    }
+
+    if (elevationMigrationFailedItems.isNotEmpty()) {
+        val dateFormatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm") }
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissElevationMigrationFailedReport() },
+            title = { Text(texts.ELEVATION_MIGRATION_PARTIAL_TITLE) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 300.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = texts.ELEVATION_MIGRATION_PARTIAL_DESC,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    elevationMigrationFailedItems.forEach { item ->
+                        val localizedName = getLocalizedActivityName(item.activityName, texts)
+                        val formattedDate = Instant.ofEpochMilli(item.startTime)
+                            .atZone(ZoneId.systemDefault())
+                            .format(dateFormatter)
+                        Text(
+                            text = "• $localizedName — $formattedDate",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.dismissElevationMigrationFailedReport() }) {
+                    Text(texts.ACTIVITY_OK)
+                }
+            }
+        )
     }
 
     if (showSecretPopup) {
@@ -204,6 +262,34 @@ fun HomeScreen(
             contentPadding = PaddingValues(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (isElevationMigrating) {
+                item(key = "elevation_migration_progress") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = texts.ELEVATION_MIGRATION_IN_PROGRESS,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+
             item(key = "active_workout") {
                 AnimatedVisibility(
                     visible = featureFlags.isLiveTrackingEnabled && activeWorkoutData != null,

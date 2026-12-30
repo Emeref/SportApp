@@ -244,32 +244,4 @@ class FakeWorkoutRepository : IWorkoutRepository {
         }
         return workoutId
     }
-
-    override suspend fun recalculateWorkoutElevation(workoutId: Long): RecalculatedElevationResult? {
-        val workout = getWorkoutById(workoutId) ?: return null
-        val workoutPoints = points[workoutId] ?: return null
-        if (workoutPoints.none { it.altitude != null }) return null
-        val series = ElevationProcessor.processPoints(workoutPoints, baseType = workout.baseType)
-        points[workoutId] = workoutPoints.mapIndexed { idx, pt ->
-            pt.copy(
-                totalAscent = series.perPointAscent[idx],
-                totalDescent = series.perPointDescent[idx]
-            )
-        }
-        updateWorkout(
-            workout.copy(
-                totalAscent = series.totalAscent,
-                totalDescent = series.totalDescent,
-                maxAltitude = series.maxAltitude ?: workout.maxAltitude,
-                minAltitude = series.minAltitude ?: workout.minAltitude
-            )
-        )
-        return RecalculatedElevationResult(
-            previousAscent = workout.totalAscent,
-            previousDescent = workout.totalDescent,
-            newAscent = series.totalAscent,
-            newDescent = series.totalDescent,
-            source = series.source
-        )
-    }
 }

@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.sportapp.config.FeatureFlagProvider
 import com.example.sportapp.config.StaticFeatureFlagProvider
+import com.example.sportapp.data.ElevationMigrationManager
+import com.example.sportapp.data.FailedElevationMigrationItem
 import com.example.sportapp.data.IWorkoutRepository
 import com.example.sportapp.data.SyncStatusManager
 import com.example.sportapp.data.WearNodeResolver
@@ -36,6 +38,7 @@ class HomeViewModel @Inject constructor(
     private val syncStatusManager: SyncStatusManager,
     private val liveLocationDao: LiveLocationDao,
     private val settingsManager: MobileSettingsManager,
+    private val elevationMigrationManager: ElevationMigrationManager,
     private val featureFlagProvider: FeatureFlagProvider = StaticFeatureFlagProvider()
 ) : ViewModel(), MessageClient.OnMessageReceivedListener, DataClient.OnDataChangedListener {
     private val messageClient by lazy { Wearable.getMessageClient(context) }
@@ -61,6 +64,17 @@ class HomeViewModel @Inject constructor(
         )
 
     val isSyncing = syncStatusManager.isSyncing
+
+    val isElevationMigrating: StateFlow<Boolean> = elevationMigrationManager.isMigrating
+
+    val elevationMigrationSuccessCount: StateFlow<Int?> = elevationMigrationManager.completedSuccessCount
+
+    val elevationMigrationFailedItems: StateFlow<List<FailedElevationMigrationItem>> =
+        settingsManager.elevationMigrationFailedReportFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     // Wszystkie zdefiniowane sporty (również halowe/siłowe bez GPS — wymóg B1)
     val locationDefinitions: StateFlow<List<WorkoutDefinition>> = repository.getAllDefinitions()
@@ -95,6 +109,7 @@ class HomeViewModel @Inject constructor(
     private var activityTimeoutJob: Job? = null
 
     init {
+        elevationMigrationManager.triggerMigrationIfNeeded()
         if (featureFlagProvider.isLiveTrackingEnabled) {
             try {
                 messageClient.addListener(this)
@@ -314,6 +329,16 @@ class HomeViewModel @Inject constructor(
             } catch (e: Exception) {
                 Log.e("HomeViewModel", "startActivityOnWatch: Error", e)
             }
+        }
+    }
+
+    fun consumeElevationMigrationSuccess() {
+        elevationMigrationManager.consumeSuccessNotification()
+    }
+
+    fun dismissElevationMigrationFailedReport() {
+        viewModelScope.launch {
+            settingsManager.clearElevationMigrationFailedReport()
         }
     }
 
