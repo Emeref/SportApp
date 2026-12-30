@@ -5,6 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
 import com.example.sportapp.config.AppFeatureFlags
 import com.example.sportapp.config.StaticFeatureFlagProvider
+import com.example.sportapp.data.ElevationMigrationManager
+import com.example.sportapp.data.FailedElevationMigrationItem
 import com.example.sportapp.data.FakeWorkoutRepository
 import com.example.sportapp.data.SyncStatusManager
 import com.example.sportapp.data.db.LiveLocationDao
@@ -17,8 +19,10 @@ import com.example.sportapp.presentation.livetracking.LiveTrackingViewModel
 import com.example.sportapp.presentation.settings.MobileSettingsManager
 import com.example.sportapp.presentation.settings.MobileSettingsState
 import com.example.sportapp.presentation.stats.OverallStatsViewModel
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
@@ -101,15 +105,20 @@ class HomeViewModelTest {
         }
         val settingsManager = mockk<MobileSettingsManager>(relaxed = true) {
             every { settingsFlow } returns flowOf(MobileSettingsState())
+            every { elevationMigrationFailedReportFlow } returns flowOf(emptyList())
         }
+        val migrationManager = mockk<ElevationMigrationManager>(relaxed = true)
         val viewModel = HomeViewModel(
             context = context,
             repository = fakeRepo,
             syncStatusManager = mockk<SyncStatusManager>(relaxed = true),
             liveLocationDao = mockk<LiveLocationDao>(relaxed = true),
             settingsManager = settingsManager,
+            elevationMigrationManager = migrationManager,
             featureFlagProvider = StaticFeatureFlagProvider(AppFeatureFlags(isLiveTrackingEnabled = false))
         )
+
+        verify(exactly = 1) { migrationManager.triggerMigrationIfNeeded() }
 
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.locationDefinitions.collect()
@@ -207,5 +216,42 @@ class HomeViewModelTest {
             assertEquals(2, currentStats["count"])
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `HomeViewModel exposes persisted failed elevation migration items and clears them on dismiss`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val failedItem = FailedElevationMigrationItem(
+            workoutId = 7L,
+            activityName = "Spacer",
+            startTime = 1_702_500_000_000L,
+            reason = "workout_non_elevation_fields_changed"
+        )
+        val settingsManager = mockk<MobileSettingsManager>(relaxed = true) {
+            every { settingsFlow } returns flowOf(MobileSettingsState())
+            every { elevationMigrationFailedReportFlow } returns flowOf(listOf(failedItem))
+        }
+        val migrationManager = mockk<ElevationMigrationManager>(relaxed = true)
+
+        val viewModel = HomeViewModel(
+            context = context,
+            repository = FakeWorkoutRepository(),
+            syncStatusManager = mockk<SyncStatusManager>(relaxed = true),
+            liveLocationDao = mockk<LiveLocationDao>(relaxed = true),
+            settingsManager = settingsManager,
+            elevationMigrationManager = migrationManager,
+            featureFlagProvider = StaticFeatureFlagProvider(AppFeatureFlags(isLiveTrackingEnabled = false))
+        )
+
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.elevationMigrationFailedItems.collect()
+        }
+        advanceUntilIdle()
+
+        assertEquals(listOf(failedItem), viewModel.elevationMigrationFailedItems.value)
+        viewModel.dismissElevationMigrationFailedReport()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { settingsManager.clearElevationMigrationFailedReport() }
+        collectJob.cancel()
     }
 }

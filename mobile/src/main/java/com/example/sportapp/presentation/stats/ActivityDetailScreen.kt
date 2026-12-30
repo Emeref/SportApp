@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -88,8 +87,6 @@ fun ActivityDetailScreen(
     val mobileSettings by viewModel.mobileSettings.collectAsStateWithLifecycle()
     val autoLapDistance by viewModel.autoLapDistance.collectAsStateWithLifecycle()
     val isExporting by viewModel.isExporting.collectAsStateWithLifecycle()
-    val isRecalculatingElevation by viewModel.isRecalculatingElevation.collectAsStateWithLifecycle()
-    val recalculationMessage by viewModel.recalculationMessage.collectAsStateWithLifecycle()
     val exportResult by viewModel.exportResult.collectAsStateWithLifecycle()
     val fileExportState by viewModel.fileExportState.collectAsStateWithLifecycle()
     val hcSessionId by viewModel.hcSessionId.collectAsStateWithLifecycle(null)
@@ -107,7 +104,6 @@ fun ActivityDetailScreen(
     var showExportedText by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showMapTypeDialog by remember { mutableStateOf(false) }
-    var showRecalcElevationDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     if (featureFlags.isMapsEnabled) {
@@ -171,13 +167,6 @@ fun ActivityDetailScreen(
                 Toast.makeText(context, texts.HC_EXPORT_SUCCESS, Toast.LENGTH_SHORT).show()
                 viewModel.resetFileExportState()
             }
-        }
-    }
-
-    LaunchedEffect(recalculationMessage) {
-        recalculationMessage?.let { msg ->
-            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-            viewModel.clearRecalculationMessage()
         }
     }
 
@@ -305,27 +294,6 @@ fun ActivityDetailScreen(
         )
     }
 
-    if (showRecalcElevationDialog) {
-        AlertDialog(
-            onDismissRequest = { showRecalcElevationDialog = false },
-            title = { Text(texts.DETAIL_RECALC_ELEVATION) },
-            text = { Text(texts.DETAIL_RECALC_ELEVATION_DESC) },
-            confirmButton = {
-                Button(onClick = {
-                    showRecalcElevationDialog = false
-                    viewModel.recalculateElevation()
-                }) {
-                    Text(texts.DETAIL_RECALC_ELEVATION_CONFIRM)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRecalcElevationDialog = false }) {
-                    Text(texts.SETTINGS_CANCEL)
-                }
-            }
-        )
-    }
-
     if (featureFlags.isMapsEnabled && isMapFullScreen && sessionData != null) {
         BackHandler { isMapFullScreen = false }
         FullScreenMap(
@@ -352,24 +320,6 @@ fun ActivityDetailScreen(
                     title = { Text(texts.DETAIL_TITLE) },
                     navigationIcon = { IconButton(onClick = onNavigateBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = texts.SETTINGS_CLOSE) } },
                     actions = {
-                        val hasAltitudeData = remember(sessionData) {
-                            sessionData?.charts?.get("wysokosc")?.any { it != null } == true
-                        }
-                        if (hasAltitudeData) {
-                            if (isRecalculatingElevation) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.padding(end = 12.dp).size(24.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                IconButton(onClick = { showRecalcElevationDialog = true }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Terrain,
-                                        contentDescription = texts.DETAIL_RECALC_ELEVATION
-                                    )
-                                }
-                            }
-                        }
                         if (hasAnyExportOption) {
                             val isFullyExported = computeIsFullyExported(
                                 hcSessionId = hcSessionId,

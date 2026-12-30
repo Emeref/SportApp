@@ -688,12 +688,10 @@ object TextsMobileFR : MobileTexts {
     override val LIVE_CHARTS_GAP_HINT = "Le graphique couvre les périodes écran allumé"
     override val LIVE_CHARTS_NO_ENABLED = "Aucun graphique activé pour cette activité"
 
-    // Elevation recalculation (offline)
-    override val DETAIL_RECALC_ELEVATION = "Recalculer le dénivelé"
-    override val DETAIL_RECALC_ELEVATION_DESC = "Recalculer le dénivelé positif et négatif de cet entraînement avec le filtre d'altitude amélioré à partir des points enregistrés ? Le résumé et les tours seront mis à jour localement."
-    override val DETAIL_RECALC_ELEVATION_CONFIRM = "Recalculer"
-    override val DETAIL_RECALC_ELEVATION_NO_DATA = "Aucune donnée d'altitude à recalculer"
-    override val DETAIL_RECALC_ELEVATION_ERROR = "Impossible de recalculer le dénivelé"
-    override fun detailRecalcElevationSuccess(ascentMeters: Int, descentMeters: Int) =
-        "Dénivelé mis à jour : +$ascentMeters m / -$descentMeters m"
+    // Automatic elevation migration
+    override val ELEVATION_MIGRATION_IN_PROGRESS = "Mise à jour des données de dénivelé..."
+    override fun elevationMigrationSuccess(count: Int) =
+        if (count == 1) "Dénivelé recalculé pour 1 activité" else "Dénivelé recalculé pour $count activités"
+    override val ELEVATION_MIGRATION_PARTIAL_TITLE = "Certaines activités n'ont pas été recalculées"
+    override val ELEVATION_MIGRATION_PARTIAL_DESC = "Le système n'a pas recalculé les données de dénivelé pour les activités suivantes et a restauré leurs valeurs d'origine :"
 }

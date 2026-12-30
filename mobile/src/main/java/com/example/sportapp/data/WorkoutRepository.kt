@@ -15,7 +15,6 @@ import com.example.sportapp.presentation.settings.ReportingPeriod
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -638,70 +637,6 @@ class WorkoutRepository @Inject constructor(
         laps: List<WorkoutLap>
     ): Long = withContext(Dispatchers.IO) {
         workoutDao.insertWorkoutWithPointsAndLaps(workout, points, laps)
-    }
-
-    override suspend fun recalculateWorkoutElevation(workoutId: Long): RecalculatedElevationResult? = withContext(Dispatchers.IO) {
-        val workout = workoutDao.getWorkoutById(workoutId) ?: return@withContext null
-        val points = workoutDao.getPointsForWorkout(workoutId)
-        if (points.none { it.altitude != null }) return@withContext null
-
-        val series = ElevationProcessor.processPoints(points, baseType = workout.baseType)
-        val updatedPoints = points.mapIndexed { index, pt ->
-            pt.copy(
-                totalAscent = series.perPointAscent[index],
-                totalDescent = series.perPointDescent[index]
-            )
-        }
-
-        val updatedWorkout = workout.copy(
-            totalAscent = series.totalAscent,
-            totalDescent = series.totalDescent,
-            maxAltitude = series.maxAltitude ?: workout.maxAltitude,
-            minAltitude = series.minAltitude ?: workout.minAltitude
-        )
-
-        val effectiveAutoLapDist = workout.autoLapDistance
-            ?: try {
-                workoutDefinitionDao.getAllDefinitionsOnce()
-                    .find { it.name == workout.activityName }
-                    ?.autoLapDistance
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-
-        val updatedLaps = if (effectiveAutoLapDist != null && effectiveAutoLapDist > 0.0) {
-            lapManager.processLaps(workoutId, updatedPoints, effectiveAutoLapDist)
-        } else {
-            val existingLaps = workoutDao.getLapsForWorkout(workoutId)
-            if (existingLaps.isNotEmpty()) {
-                existingLaps.map { lap ->
-                    val startIdx = lap.startLocationIndex.coerceIn(0, updatedPoints.lastIndex)
-                    val endIdx = lap.endLocationIndex.coerceIn(startIdx, updatedPoints.lastIndex)
-                    val startAsc = updatedPoints[startIdx].totalAscent ?: 0.0
-                    val endAsc = updatedPoints[endIdx].totalAscent ?: startAsc
-                    val startDesc = updatedPoints[startIdx].totalDescent ?: 0.0
-                    val endDesc = updatedPoints[endIdx].totalDescent ?: startDesc
-                    lap.copy(
-                        totalAscent = (endAsc - startAsc).coerceAtLeast(0.0),
-                        totalDescent = (endDesc - startDesc).coerceAtLeast(0.0)
-                    )
-                }
-            } else {
-                null
-            }
-        }
-
-        workoutDao.updateWorkoutElevationWithPointsAndLaps(updatedWorkout, updatedPoints, updatedLaps)
-
-        RecalculatedElevationResult(
-            previousAscent = workout.totalAscent,
-            previousDescent = workout.totalDescent,
-            newAscent = series.totalAscent,
-            newDescent = series.totalDescent,
-            source = series.source
-        )
     }
 
     private fun mapWorkoutToActivityItem(workout: WorkoutEntity, zoneId: ZoneId): ActivityItem {

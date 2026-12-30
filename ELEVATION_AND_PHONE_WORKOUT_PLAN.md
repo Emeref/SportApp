@@ -14,6 +14,7 @@
 3. [ ] **Etap 2 — Zadanie #3:** Start i rejestracja aktywności z samej komórki + synchronizacja podsumowań `:mobile -> :wear` (branch `feat/phone-only-workout`) + PR z zielonym CI + automatyczne wydanie kolejnej wersji SemVer.
 4. [ ] **Checkpoint za 4 tygodnie od wdrożenia Etapu 1** (~`2027-01-27`): empiryczna weryfikacja nowych realnych treningów pod kątem poprawności naliczania przewyższeń (decyzja: utrzymanie algorytmu vs kalibracja/przebudowa).
 5. [ ] **Etap przyszły — Zadanie #1:** Przygotowanie produkcyjne pod Google Play i Google Maps (osobny etap przed ewentualną publikacją w Sklepie Play).
+6. [ ] **Etap przyszły — Usprawnienia wykresów (`:mobile`):** wygładzenie linii wykresów (np. SMA-5) przy zachowaniu dokładnej wartości surowej w tooltipie oraz blokada przesuwania wykresu prawo-lewo w widoku domyślnym (odblokowanie dopiero po przybliżeniu).
 
 ---
 
@@ -79,8 +80,9 @@
 - [x] **Krok 2.3 — Ujednolicone podpięcie we wszystkich punktach obliczeń:**
   - `:wear`: `WorkoutService`, `WorkoutLogger`, `WorkoutMath`, `OrphanedWorkoutRecoveryManager`, `AppConstants` (`ELEVATION_THRESHOLD_BAROMETER = 3.0`, `ELEVATION_THRESHOLD_GPS = 5.0`).
   - `:mobile`: `SessionRepository`, `GpxImporter`, `WorkoutRepository.trimWorkout`, `AppConstants`.
-- [x] **Krok 2.4 — Lokalne przeliczenie zapisanego treningu (100% offline, bez zewnętrznego DEM):**
-  - Opcja `Przelicz przewyższenia` (`Icons.Default.Terrain` + dialog potwierdzenia + atomowa transakcja Room aktualizująca `workouts`, `workout_points` oraz `workout_laps` — zarówno auto-lapy, jak i odcinki ręczne) na ekranie szczegółów treningu (`ActivityDetailScreen` / `ActivityDetailViewModel`) + tłumaczenia w 7 językach `MobileTexts`.
+- [x] **Krok 2.4 — Automatyczna jednorazowa migracja historycznych treningów po aktualizacji (100% offline, bez zewnętrznego DEM, bez ręcznego przycisku):**
+  - Usunięcie ręcznego przycisku „Przelicz przewyższenia” z `ActivityDetailScreen`.
+  - Jednorazowy `ElevationMigrationManager` (`:mobile`) i `WearElevationMigrationManager` (`:wear`) uruchamiany przy pierwszym starcie po aktualizacji: strumieniowa kopia zapasowa przed zmianą (`filesDir/elevation_migration_backup/`), przeliczenie wszystkich zakończonych aktywności z danymi wysokości, ścisła weryfikacja spójności po zapisie do Room (pola nie-wysokościowe 1:1 + niezmienniki matematyczne + odcinki), atomowy rollback w razie problemu oraz dialog z listą konkretnych nieprzeliczonych aktywności (w 7 językach `MobileTexts`).
 - [x] **Krok 2.5 — Testy, PR, CI i wydanie:**
   - Nowe testy `ElevationProcessorTest`, `AltitudeManagerTest`, `ElevationAndRecalculationTest` i `ActivityDetailViewModelTest` oraz regresja `GpxImporterTest`, `WorkoutMathTest`, `OrphanedWorkoutRecoveryTest`, `WorkoutTrimAndLapIntegrityTest` i `MobileLocalizationConsistencyTest`.
   - Przegląd niezależnego `diff-reviewer`, PR z zielonym CI (`test` + `📊 Raport Jakości Kodu (Testy)`), merge do `master` i automatyczne wydanie SemVer (+ upload na Drive i czyszczenie `/releases/`).
@@ -126,3 +128,14 @@
   - Testy jednostkowe i UI w `:mobile` (dostępność sensorów, brak barometru/kroków, MET, pauza/wznów, zapis Room + okrążenia + `live_metric_samples`, brak regresji trybu zegarka) oraz w `:wear` (odbiór `/mobile_workout_summaries/`, deduplikacja, anty-pętla `isSynced = true`).
   - Weryfikacja sprzętowa na Pixel 10 + Pixel Watch 4 z bramką `scripts/verify_device_baseline.ps1` (`Snapshot` -> `Verify`).
   - PR z zielonym CI (`test` + `📊 Raport Jakości Kodu (Testy)`), merge do `master` i automatyczne wydanie kolejnej wersji SemVer (+ upload na Drive i czyszczenie `/releases/`).
+
+---
+
+## 6. Zaplanowane usprawnienia wykresów (`:mobile` — decyzja `2026-12-30`)
+
+1. [ ] **Wygładzanie krzywej wykresu z zachowaniem surowej wartości w tooltipie:**
+   - Obecnie w [ActivityDetailViewModel.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/main/java/com/example/sportapp/presentation/stats/ActivityDetailViewModel.kt#L263-L275) wygładzanie oknem 10 obejmuje wybrane serie i nadpisuje `entry.y`, przez co tooltip Vico wyświetla wartość uśrednioną zamiast rzeczywistego pomiaru z danej chwili.
+   - Docelowo: wygładzać rysowaną linię wykresu (np. średnia krocząca z 5 ostatnich wyników, SMA-5), aby wykresy nie były poszarpane, **ale w tooltipie (`rememberMarkerCustom` w [ChartComponents.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/main/java/com/example/sportapp/presentation/stats/ChartComponents.kt#L360)) przy przesuwaniu palcem zawsze pokazywać dokładną, surową wartość dla danego momentu**.
+2. [ ] **Blokada przesuwania wykresów prawo-lewo w widoku domyślnym (zoom = 1x):**
+   - Obecnie w [ChartComponents.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/main/java/com/example/sportapp/presentation/stats/ChartComponents.kt#L278-L340) domyślny układ pozwala na delikatne przesuwanie wykresu prawo-lewo jeszcze przed jego przybliżeniem (`isScrollEnabled = true` + `unscalableEndPadding = 24.dp`), co utrudnia przesuwanie palcem po tooltipie.
+   - Docelowo: w domyślnym wyświetlaniu wykresy mają być w pełni dopasowane do szerokości ekranu i **zablokowane na przesuwanie prawo-lewo**; przewijanie poziome odblokowuje się dopiero po przybliżeniu wykresu (pinch-to-zoom > 1x).

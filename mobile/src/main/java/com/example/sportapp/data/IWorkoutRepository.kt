@@ -81,14 +81,4 @@ interface IWorkoutRepository {
         points: List<WorkoutPointEntity>,
         laps: List<WorkoutLap>
     ): Long
-
-    suspend fun recalculateWorkoutElevation(workoutId: Long): RecalculatedElevationResult?
 }
-
-data class RecalculatedElevationResult(
-    val previousAscent: Double?,
-    val previousDescent: Double?,
-    val newAscent: Double,
-    val newDescent: Double,
-    val source: ElevationSource
-)

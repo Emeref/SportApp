@@ -652,12 +652,10 @@ object TextsMobileEN : MobileTexts {
     override val LIVE_CHARTS_GAP_HINT = "Chart covers periods while the phone screen was active"
     override val LIVE_CHARTS_NO_ENABLED = "No charts enabled for this activity"
 
-    // Elevation recalculation (offline)
-    override val DETAIL_RECALC_ELEVATION = "Recalculate elevation"
-    override val DETAIL_RECALC_ELEVATION_DESC = "Recalculate ascent and descent for this workout using the improved altitude filter on saved points? The summary and laps will be updated locally."
-    override val DETAIL_RECALC_ELEVATION_CONFIRM = "Recalculate"
-    override val DETAIL_RECALC_ELEVATION_NO_DATA = "No altitude data to recalculate"
-    override val DETAIL_RECALC_ELEVATION_ERROR = "Failed to recalculate elevation"
-    override fun detailRecalcElevationSuccess(ascentMeters: Int, descentMeters: Int) =
-        "Elevation updated: +$ascentMeters m / -$descentMeters m"
+    // Automatic elevation migration
+    override val ELEVATION_MIGRATION_IN_PROGRESS = "Updating elevation data..."
+    override fun elevationMigrationSuccess(count: Int) =
+        if (count == 1) "Recalculated elevation for 1 activity" else "Recalculated elevation for $count activities"
+    override val ELEVATION_MIGRATION_PARTIAL_TITLE = "Some activities were not recalculated"
+    override val ELEVATION_MIGRATION_PARTIAL_DESC = "The system did not recalculate elevation data for the following activities and restored their original values:"
 }

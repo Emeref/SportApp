@@ -21,7 +21,9 @@ data class ElevationBatchResult(
     val totalDescent: Double,
     val minAltitude: Double?,
     val maxAltitude: Double?,
-    val source: ElevationSource
+    val source: ElevationSource,
+    val perPointAscent: List<Double?> = emptyList(),
+    val perPointDescent: List<Double?> = emptyList()
 )
 
 /**
@@ -305,6 +307,9 @@ class ElevationProcessor(
             var maxAlt: Double? = null
             var prevAltitudeElapsedSec: Long? = null
             var prevDistMeters: Double? = null
+            var hasSeenAltitude = false
+            val perPointAscent = ArrayList<Double?>(points.size)
+            val perPointDescent = ArrayList<Double?>(points.size)
 
             for (index in points.indices) {
                 val pt = points[index]
@@ -333,6 +338,7 @@ class ElevationProcessor(
 
                 val alt = pt.altitude
                 if (alt != null && alt.isFinite()) {
+                    hasSeenAltitude = true
                     val dtSeconds = if (prevAltitudeElapsedSec != null && elapsedSec != null && elapsedSec > prevAltitudeElapsedSec) {
                         (elapsedSec - prevAltitudeElapsedSec).toDouble()
                     } else {
@@ -349,6 +355,14 @@ class ElevationProcessor(
                         isMoving = isMoving
                     )
                 }
+
+                if (hasSeenAltitude) {
+                    perPointAscent.add(round2(processor.totalAscent))
+                    perPointDescent.add(round2(processor.totalDescent))
+                } else {
+                    perPointAscent.add(null)
+                    perPointDescent.add(null)
+                }
             }
 
             return ElevationBatchResult(
@@ -356,7 +370,9 @@ class ElevationProcessor(
                 totalDescent = round2(processor.totalDescent),
                 minAltitude = minAlt,
                 maxAltitude = maxAlt,
-                source = resolvedSource
+                source = resolvedSource,
+                perPointAscent = perPointAscent,
+                perPointDescent = perPointDescent
             )
         }
 

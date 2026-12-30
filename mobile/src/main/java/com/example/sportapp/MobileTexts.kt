@@ -563,13 +563,11 @@ interface MobileTexts {
     val LIVE_CHARTS_GAP_HINT: String
     val LIVE_CHARTS_NO_ENABLED: String
 
-    // Elevation recalculation (offline)
-    val DETAIL_RECALC_ELEVATION: String
-    val DETAIL_RECALC_ELEVATION_DESC: String
-    val DETAIL_RECALC_ELEVATION_CONFIRM: String
-    val DETAIL_RECALC_ELEVATION_NO_DATA: String
-    val DETAIL_RECALC_ELEVATION_ERROR: String
-    fun detailRecalcElevationSuccess(ascentMeters: Int, descentMeters: Int): String
+    // Automatic elevation migration
+    val ELEVATION_MIGRATION_IN_PROGRESS: String
+    fun elevationMigrationSuccess(count: Int): String
+    val ELEVATION_MIGRATION_PARTIAL_TITLE: String
+    val ELEVATION_MIGRATION_PARTIAL_DESC: String
 }
 
 val LocalMobileTexts = staticCompositionLocalOf<MobileTexts> {
