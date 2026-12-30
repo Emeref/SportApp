@@ -136,6 +136,8 @@ class SessionRepositoryTest {
 
         assertNotNull(result.charts["kalorie_min"])
         assertEquals(10f, result.charts["kalorie_min"]?.get(0))
+        // Raw measurement preserved in SessionRepository (ChartSeriesProcessor applies single SMA-5 + raw tooltip)
+        assertEquals(15f, result.charts["kalorie_min"]?.get(1))
 
         assertNotNull(result.charts["predkosc"])
         assertEquals(5f, result.charts["predkosc"]?.get(0))

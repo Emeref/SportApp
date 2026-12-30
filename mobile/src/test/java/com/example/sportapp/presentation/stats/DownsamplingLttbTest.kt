@@ -70,4 +70,20 @@ class DownsamplingLttbTest {
         assertEquals(route.last(), decimated.last())
         assertTrue(decimated.any { it.longitude == 21.005 })
     }
+
+    @Test
+    fun `downsample preserves rawValue metadata on selected points and pinned extrema`() {
+        val points = (0 until 2_000).map { i ->
+            val smoothed = if (i == 999) 190f else 120f + (i % 10).toFloat()
+            val raw = if (i == 999) 204f else smoothed + 3.5f
+            IndexedPoint(index = i, value = smoothed, rawValue = raw)
+        }
+
+        val sampled = LttbDownsampler.downsample(points, 200)
+        assertEquals(200, sampled.size)
+        val peak = sampled.first { it.index == 999 }
+        assertEquals(190f, peak.value, 1e-4f)
+        assertEquals(204f, peak.rawValue, 1e-4f)
+        assertTrue(sampled.all { it.rawValue == points[it.index].rawValue })
+    }
 }

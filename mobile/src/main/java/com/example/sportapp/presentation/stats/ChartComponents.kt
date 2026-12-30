@@ -1,11 +1,11 @@
 package com.example.sportapp.presentation.stats
 
+import android.content.res.Configuration
 import android.graphics.Paint
 import android.graphics.RectF
 import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
-import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -43,7 +44,9 @@ import com.patrykandpatrick.vico.compose.chart.Chart
 import com.patrykandpatrick.vico.compose.chart.layout.fullWidth
 import com.patrykandpatrick.vico.compose.chart.line.lineChart
 import com.patrykandpatrick.vico.compose.chart.line.lineSpec
+import com.patrykandpatrick.vico.compose.chart.scroll.ChartScrollState
 import com.patrykandpatrick.vico.compose.chart.scroll.rememberChartScrollSpec
+import com.patrykandpatrick.vico.compose.chart.scroll.rememberChartScrollState
 import com.patrykandpatrick.vico.compose.component.lineComponent
 import com.patrykandpatrick.vico.compose.component.shape.shader.fromBrush
 import com.patrykandpatrick.vico.compose.component.shapeComponent
@@ -127,6 +130,87 @@ class ZoneBackgroundDecoration(
     }
 }
 
+internal const val DEFAULT_CHART_UNSCALABLE_END_PADDING_DP = 24f
+internal const val DEFAULT_CHART_BASE_AXIS_RESERVE_DP = 64f
+internal const val DEFAULT_CHART_EXTREME_LABEL_PADDING_PER_SIDE_DP = 24f
+internal const val DEFAULT_CHART_MAX_FILL_RATIO = 0.65f
+internal const val DEFAULT_CHART_MIN_WIDTH_DP = 40f
+
+/**
+ * Computes a conservative per-step X spacing so Vico 1.14's `AutoScaleUp.Full` always scales
+ * the chart up to fit exact chart bounds (`maxScrollDistance == 0f`) in default view (`1x`),
+ * accounting for both `fontScale`-dependent Y-axis width and `HorizontalAxis`'s
+ * `addExtremeLabelPadding`, locking horizontal scrolling until the user pinches to zoom (`> 1x`).
+ */
+internal fun computeLockedDefaultSpacingDp(
+    maxWidthDp: Float,
+    effectiveSteps: Int,
+    unscalableStartPaddingDp: Float = 0f,
+    unscalableEndPaddingDp: Float = DEFAULT_CHART_UNSCALABLE_END_PADDING_DP,
+    fontScale: Float = 1f,
+    hasSinglePointMarker: Boolean = false
+): Float {
+    val safeSteps = effectiveSteps.coerceAtLeast(1)
+    val safeFontScale = fontScale.coerceIn(1f, 2.5f)
+    val estimatedAxisWidthDp = DEFAULT_CHART_BASE_AXIS_RESERVE_DP * safeFontScale
+    val effectiveStartPadding = maxOf(
+        unscalableStartPaddingDp.coerceAtLeast(0f),
+        DEFAULT_CHART_EXTREME_LABEL_PADDING_PER_SIDE_DP * safeFontScale
+    )
+    val effectiveEndPadding = maxOf(
+        unscalableEndPaddingDp.coerceAtLeast(0f),
+        DEFAULT_CHART_EXTREME_LABEL_PADDING_PER_SIDE_DP * safeFontScale
+    )
+    val pointMarkerReserveDp = if (hasSinglePointMarker) 8f else 0f
+    val unscalableTotal = effectiveStartPadding + effectiveEndPadding + pointMarkerReserveDp
+
+    val byAxisReserve = maxWidthDp - estimatedAxisWidthDp - unscalableTotal
+    val byRatio = (maxWidthDp - unscalableTotal) * DEFAULT_CHART_MAX_FILL_RATIO
+    val conservativeWidth = minOf(byAxisReserve, byRatio).coerceAtLeast(DEFAULT_CHART_MIN_WIDTH_DP)
+    return (conservativeWidth / safeSteps.toFloat()).coerceAtLeast(1e-5f)
+}
+
+internal data class CompareTooltipRow(
+    val formattedValue: String,
+    val color: Color
+)
+
+/**
+ * Resolves exact raw tooltip rows for all compared series in their corresponding series colors,
+ * falling back to [compareRawSeries] at the active X index or `"--"` if one activity ended earlier
+ * or had a missing reading at that timestamp.
+ */
+internal fun resolveCompareTooltipRows(
+    markedEntries: List<Marker.EntryModel>,
+    compareColors: List<Color>,
+    compareRawSeries: List<List<Float?>>?,
+    unit: String,
+    formatter: DecimalFormat
+): List<CompareTooltipRow> {
+    val xIndex = markedEntries.firstOrNull()?.entry?.x?.toInt()
+    return compareColors.mapIndexed { seriesIdx, color ->
+        val targetArgb = color.toArgb()
+        val matchedEntry = markedEntries.firstOrNull { it.color == targetArgb }
+            ?: if (markedEntries.size == compareColors.size) markedEntries.getOrNull(seriesIdx) else null
+
+        val rawValue: Float? = when {
+            matchedEntry != null -> matchedEntry.entry.tooltipValue().takeIf { it.isFinite() }
+            xIndex != null -> compareRawSeries
+                ?.getOrNull(seriesIdx)
+                ?.getOrNull(xIndex)
+                ?.takeIf { it.isFinite() }
+            else -> null
+        }
+
+        val formatted = if (rawValue != null) {
+            if (unit.isNotEmpty()) "${formatter.format(rawValue)} $unit" else formatter.format(rawValue)
+        } else {
+            if (unit.isNotEmpty()) "-- $unit" else "--"
+        }
+        CompareTooltipRow(formattedValue = formatted, color = color)
+    }
+}
+
 @Composable
 fun CommonChartSection(
     title: String,
@@ -138,11 +222,22 @@ fun CommonChartSection(
     isZoomEnabled: Boolean = true,
     hrZoneResult: HeartRateZoneResult? = null,
     lineColors: List<Color>? = null,
+    compareRawSeries: List<List<Float?>>? = null,
     isTimestampX: Boolean = false,
     onMarkerShown: ((Int?) -> Unit)? = null,
-    useDataYRange: Boolean = false
+    useDataYRange: Boolean = false,
+    xSpanOverride: Int? = null,
+    pointCountOverride: Int? = null,
+    chartScrollStateOverride: ChartScrollState? = null
 ) {
-    val totalPoints = detailTimes?.size ?: overallRawData?.size ?: 0
+    val totalPoints = pointCountOverride ?: detailTimes?.size ?: overallRawData?.size ?: 0
+    val effectiveSteps = (xSpanOverride ?: (totalPoints - 1)).coerceAtLeast(1)
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val chartHeight = when {
+        overallRawData != null || isTimestampX -> if (isLandscape) 220.dp else 320.dp
+        else -> if (isLandscape) 180.dp else 200.dp
+    }
     val axisValuesOverrider = remember(hrZoneResult, unit, totalPoints, title, useDataYRange) {
         object : AxisValuesOverrider<ChartEntryModel> {
             override fun getMaxY(model: ChartEntryModel): Float {
@@ -179,8 +274,8 @@ fun CommonChartSection(
                 // Ograniczenie od dołu do 0
                 return 0f
             }
-            override fun getMinX(model: ChartEntryModel): Float = if (totalPoints == 1) model.minX - 0.5f else model.minX
-            override fun getMaxX(model: ChartEntryModel): Float = if (totalPoints == 1) model.maxX + 0.5f else model.maxX
+            override fun getMinX(model: ChartEntryModel): Float = if (totalPoints == 1 || model.minX == model.maxX) model.minX - 0.5f else model.minX
+            override fun getMaxX(model: ChartEntryModel): Float = if (totalPoints == 1 || model.minX == model.maxX) model.maxX + 0.5f else model.maxX
         }
     }
 
@@ -225,15 +320,22 @@ fun CommonChartSection(
             if (isTimestampX) timeZone = TimeZone.getTimeZone("UTC")
         }
     }
-    val symbols = DecimalFormatSymbols(Locale.US).apply { groupingSeparator = ' ' }
     val formatter = remember(unit, title) {
-        if (unit == "hPa" || title.contains("kroku", ignoreCase = true) || title.contains("step", ignoreCase = true)) 
-            DecimalFormat("#,###.##", symbols)
-        else DecimalFormat("#,###.#", symbols)
+        val symbols = DecimalFormatSymbols(Locale.US).apply { groupingSeparator = ' ' }
+        if (unit == "hPa" || title.contains("kroku", ignoreCase = true) || title.contains("step", ignoreCase = true))
+            DecimalFormat("#,##0.##", symbols)
+        else DecimalFormat("#,##0.#", symbols)
     }
 
     val currentOnMarkerShown by rememberUpdatedState(onMarkerShown)
-    val marker = rememberMarkerCustom(overallRawData, detailTimes, unit, lineColors, isTimestampX)
+    val marker = rememberMarkerCustom(
+        overallRawData = overallRawData,
+        detailTimes = detailTimes,
+        unit = unit,
+        compareColors = lineColors,
+        compareRawSeries = compareRawSeries,
+        isTimestampX = isTimestampX
+    )
     val hasMarkerCallback = onMarkerShown != null
     val markerVisibilityChangeListener = remember(hasMarkerCallback) {
         if (!hasMarkerCallback) {
@@ -272,74 +374,87 @@ fun CommonChartSection(
             Text(text = title, style = MaterialTheme.typography.titleSmall)
         }
         
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(if (overallRawData != null || isTimestampX) 320.dp else 200.dp)) {
-            val chartWidthDp = this.maxWidth - 50.dp
-            val totalPointsForSpacing = if (totalPoints > 1) totalPoints else 2
-            val calculatedSpacing = if (isTimestampX) 20.dp else (chartWidthDp - 24.dp) / (totalPointsForSpacing - 1).toFloat()
+        val fontScale = LocalDensity.current.fontScale
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(chartHeight)) {
+            val isSinglePoint = totalPoints == 1
+            val unscalableStartPaddingDp = if (isSinglePoint) 16f else 0f
+            val unscalableEndPaddingDp = DEFAULT_CHART_UNSCALABLE_END_PADDING_DP
+            val calculatedSpacing = computeLockedDefaultSpacingDp(
+                maxWidthDp = this.maxWidth.value,
+                effectiveSteps = effectiveSteps,
+                unscalableStartPaddingDp = unscalableStartPaddingDp,
+                unscalableEndPaddingDp = unscalableEndPaddingDp,
+                fontScale = fontScale,
+                hasSinglePointMarker = isSinglePoint
+            ).dp
 
-            val horizontalItemPlacer = remember(totalPoints, isTimestampX) {
-                if (isTimestampX) {
-                    AxisItemPlacer.Horizontal.default(spacing = 1, offset = 0, shiftExtremeTicks = true, addExtremeLabelPadding = true)
-                } else {
-                    AxisItemPlacer.Horizontal.default(
-                        spacing = if (totalPoints > 1) ((totalPoints - 1) / 5).coerceAtLeast(1) else 1,
-                        offset = 0, shiftExtremeTicks = true, addExtremeLabelPadding = true
-                    )
-                }
+            val horizontalItemPlacer = remember(effectiveSteps, isTimestampX) {
+                val labelSpacing = if (effectiveSteps > 1) (effectiveSteps / 5).coerceAtLeast(1) else 1
+                AxisItemPlacer.Horizontal.default(
+                    spacing = labelSpacing,
+                    offset = 0,
+                    shiftExtremeTicks = true,
+                    addExtremeLabelPadding = true
+                )
             }
 
-            Chart(
-                chart = lineChart(
-                    lines = lines,
-                    axisValuesOverrider = axisValuesOverrider,
-                    spacing = calculatedSpacing,
-                    decorations = chartDecorations
-                ),
-                chartModelProducer = producer,
-                marker = marker,
-                markerVisibilityChangeListener = markerVisibilityChangeListener,
-                startAxis = rememberStartAxis(
-                    label = axisLabelComponent(color = MaterialTheme.colorScheme.onSurface),
-                    valueFormatter = { value, _ -> 
-                        if (unit == "hPa" || unit == "km/h" || unit == "kcal" || unit == "m") formatter.format(value)
-                        else formatter.format(value.toLong())
-                    },
-                    itemPlacer = AxisItemPlacer.Vertical.default(maxItemCount = 9),
-                    guideline = null
-                ),
-                bottomAxis = rememberBottomAxis(
-                    label = axisLabelComponent(color = MaterialTheme.colorScheme.onSurface, textSize = 8.sp).apply { ellipsize = null }, 
-                    valueFormatter = { value, _ -> 
-                        if (isTimestampX) {
-                            val timestamp = value.toDouble().roundToLong() * 86400000L
-                            timestampSdf.format(Date(timestamp))
-                        } else {
-                            val index = value.toInt()
-                            if (!detailTimes.isNullOrEmpty() && index in detailTimes.indices) formatToRelativeTime(index, detailTimes)
-                            else if (!overallRawData.isNullOrEmpty() && index in overallRawData.indices) {
-                                val timestamp = when (val data = overallRawData[index]) {
-                                    is WorkoutEntity -> data.startTime
-                                    is Map<*, *> -> {
-                                        try { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse(data["data"]?.toString() ?: "")?.time } catch (_: Exception) { null }
+            key(configuration.orientation, this.maxWidth.value.toInt(), effectiveSteps) {
+                val chartScrollState = chartScrollStateOverride ?: rememberChartScrollState()
+                Chart(
+                    chart = lineChart(
+                        lines = lines,
+                        axisValuesOverrider = axisValuesOverrider,
+                        spacing = calculatedSpacing,
+                        decorations = chartDecorations
+                    ),
+                    chartModelProducer = producer,
+                    marker = marker,
+                    markerVisibilityChangeListener = markerVisibilityChangeListener,
+                    startAxis = rememberStartAxis(
+                        label = axisLabelComponent(color = MaterialTheme.colorScheme.onSurface),
+                        valueFormatter = { value, _ ->
+                            if (unit == "hPa" || unit == "km/h" || unit == "kcal" || unit == "m") formatter.format(value)
+                            else formatter.format(value.toLong())
+                        },
+                        itemPlacer = AxisItemPlacer.Vertical.default(maxItemCount = 9),
+                        guideline = null
+                    ),
+                    bottomAxis = rememberBottomAxis(
+                        label = axisLabelComponent(color = MaterialTheme.colorScheme.onSurface, textSize = 8.sp).apply { ellipsize = null },
+                        valueFormatter = { value, _ ->
+                            if (isTimestampX) {
+                                val timestamp = value.toDouble().roundToLong() * 86400000L
+                                timestampSdf.format(Date(timestamp))
+                            } else {
+                                val index = value.toInt()
+                                if (!detailTimes.isNullOrEmpty() && index in detailTimes.indices) formatToRelativeTime(index, detailTimes)
+                                else if (!overallRawData.isNullOrEmpty() && index in overallRawData.indices) {
+                                    val timestamp = when (val data = overallRawData[index]) {
+                                        is WorkoutEntity -> data.startTime
+                                        is Map<*, *> -> {
+                                            try { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse(data["data"]?.toString() ?: "")?.time } catch (_: Exception) { null }
+                                        }
+                                        else -> null
                                     }
-                                    else -> null
-                                }
-                                if (timestamp != null) SimpleDateFormat("MM-dd", Locale.US).format(Date(timestamp)) else ""
-                            } else ""
-                        }
-                    },
-                    itemPlacer = horizontalItemPlacer,
-                    guideline = null
-                ),
-                chartScrollSpec = rememberChartScrollSpec<ChartEntryModel>(isScrollEnabled = isScrollEnabled),
-                isZoomEnabled = isZoomEnabled,
-                autoScaleUp = AutoScaleUp.Full,
-                horizontalLayout = HorizontalLayout.fullWidth(
-                    unscalableStartPadding = if (totalPoints == 1) 16.dp else 0.dp,
-                    unscalableEndPadding = 24.dp
-                ),
-                modifier = Modifier.fillMaxSize()
-            )
+                                    if (timestamp != null) SimpleDateFormat("MM-dd", Locale.US).format(Date(timestamp)) else ""
+                                } else ""
+                            }
+                        },
+                        itemPlacer = horizontalItemPlacer,
+                        guideline = null
+                    ),
+                    chartScrollSpec = rememberChartScrollSpec<ChartEntryModel>(isScrollEnabled = isScrollEnabled),
+                    chartScrollState = chartScrollState,
+                    isZoomEnabled = isZoomEnabled,
+                    autoScaleUp = AutoScaleUp.Full,
+                    horizontalLayout = HorizontalLayout.fullWidth(
+                        unscalableStartPadding = unscalableStartPaddingDp.dp,
+                        unscalableEndPadding = unscalableEndPaddingDp.dp
+                    ),
+                    getXStep = { 1f },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 }
@@ -362,6 +477,7 @@ fun rememberMarkerCustom(
     detailTimes: List<String>?,
     unit: String,
     compareColors: List<Color>? = null,
+    compareRawSeries: List<List<Float?>>? = null,
     isTimestampX: Boolean = false
 ): Marker {
     val texts = LocalMobileTexts.current
@@ -369,17 +485,17 @@ fun rememberMarkerCustom(
     val labelTextColor = MaterialTheme.colorScheme.onSurface
     val primaryColor = MaterialTheme.colorScheme.primary
     
-    val symbols = DecimalFormatSymbols(Locale.US).apply { groupingSeparator = ' ' }
     val formatter = remember(unit) {
-        if (unit == "hPa" || unit == "m") DecimalFormat("#,###.##", symbols)
-        else DecimalFormat("#,###.#", symbols)
+        val symbols = DecimalFormatSymbols(Locale.US).apply { groupingSeparator = ' ' }
+        if (unit == "hPa" || unit == "m") DecimalFormat("#,##0.##", symbols)
+        else DecimalFormat("#,##0.#", symbols)
     }
     val outputSdf = remember(isTimestampX) { 
         SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
             if (isTimestampX) timeZone = TimeZone.getTimeZone("UTC")
         }
     }
-    val inputSdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+    val inputSdf = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US) }
 
     val isDetail = detailTimes != null
     val lineCount = if (compareColors != null) compareColors.size + 1 else if (isDetail) 2 else if (isTimestampX) 2 else 3
@@ -399,30 +515,35 @@ fun rememberMarkerCustom(
     val indicator = shapeComponent(shape = Shapes.pillShape, color = primaryColor)
     val guideline = lineComponent(color = primaryColor.copy(alpha = 0.5f), thickness = 2.dp)
     
-    return remember(label, indicator, guideline, overallRawData, detailTimes, unit, compareColors, isTimestampX) {
+    return remember(label, indicator, guideline, overallRawData, detailTimes, unit, compareColors, compareRawSeries, isTimestampX) {
         MarkerComponent(label, indicator, guideline).apply {
             labelFormatter = MarkerLabelFormatter { markedEntries, _ ->
-                if (compareColors != null && markedEntries.size >= 2) {
+                if (compareColors != null && markedEntries.isNotEmpty()) {
                     val sb = SpannableStringBuilder()
-                    markedEntries.forEachIndexed { i, entry ->
-                        val color = compareColors.getOrNull(i) ?: labelTextColor
+                    val rows = resolveCompareTooltipRows(
+                        markedEntries = markedEntries,
+                        compareColors = compareColors,
+                        compareRawSeries = compareRawSeries,
+                        unit = unit,
+                        formatter = formatter
+                    )
+                    rows.forEach { row ->
                         val start = sb.length
-                        val value = formatter.format(entry.entry.y)
-                        sb.append("$value $unit\n")
-                        sb.setSpan(ForegroundColorSpan(color.toArgb()), start, sb.length, 0)
+                        sb.append("${row.formattedValue}\n")
+                        sb.setSpan(ForegroundColorSpan(row.color.toArgb()), start, sb.length, 0)
                     }
                     val index = markedEntries.first().entry.x.toInt()
                     if (detailTimes != null && index in detailTimes.indices) sb.append(detailTimes[index])
                     sb
                 } else {
                     val entry = markedEntries.firstOrNull() ?: return@MarkerLabelFormatter ""
-                    val value = formatter.format(entry.entry.y)
+                    val value = formatter.format(entry.entry.tooltipValue())
                     if (isTimestampX) {
                         val timestamp = entry.entry.x.toDouble().roundToLong() * 86400000L
                         "${outputSdf.format(Date(timestamp))}\n$value $unit"
-                    } else if (isDetail) {
+                    } else if (detailTimes != null) {
                         val index = entry.entry.x.toInt()
-                        if (detailTimes != null && index in detailTimes.indices) "$value $unit\n${detailTimes[index]}" else ""
+                        if (index in detailTimes.indices) "$value $unit\n${detailTimes[index]}" else ""
                     } else if (overallRawData != null) {
                         val index = entry.entry.x.toInt()
                         if (index in overallRawData.indices) {

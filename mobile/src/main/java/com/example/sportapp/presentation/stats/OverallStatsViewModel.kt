@@ -65,6 +65,12 @@ class OverallStatsViewModel @Inject constructor(
     private val _chartMaxValues = MutableStateFlow<Map<String, Double>>(emptyMap())
     val chartMaxValues = _chartMaxValues.asStateFlow()
 
+    private val _chartPointCount = MutableStateFlow(0)
+    val chartPointCount: StateFlow<Int> = _chartPointCount.asStateFlow()
+
+    private val _chartDaySpan = MutableStateFlow(1)
+    val chartDaySpan: StateFlow<Int> = _chartDaySpan.asStateFlow()
+
     val chartProducers: Map<String, ChartEntryModelProducer> = mapOf(
         "calories" to ChartEntryModelProducer(),
         "distanceGps" to ChartEntryModelProducer(),
@@ -160,6 +166,8 @@ class OverallStatsViewModel @Inject constructor(
         if (rawData.isEmpty() && filterStart == null && filterEnd == null) {
             chartProducers.values.forEach { it.setEntries(emptyList<ChartEntry>()) }
             _chartMaxValues.value = emptyMap()
+            _chartPointCount.value = 0
+            _chartDaySpan.value = 1
             return
         }
 
@@ -232,6 +240,11 @@ class OverallStatsViewModel @Inject constructor(
             val offset = TimeZone.getDefault().getOffset(ts)
             return ((ts + offset) / dayScale).toFloat()
         }
+
+        _chartPointCount.value = dailyStats.size
+        val minDayX = dailyStats.firstOrNull()?.let { safeX(it.timestamp) } ?: 0f
+        val maxDayX = dailyStats.lastOrNull()?.let { safeX(it.timestamp) } ?: 0f
+        _chartDaySpan.value = (maxDayX - minDayX).toInt().coerceAtLeast(1)
 
         chartProducers["calories"]?.setEntries(dailyStats.map { entryOf(safeX(it.timestamp), it.calories.toFloat()) })
         chartProducers["distanceGps"]?.setEntries(dailyStats.map { 

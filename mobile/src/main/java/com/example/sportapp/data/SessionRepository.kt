@@ -101,17 +101,6 @@ class SessionRepository @Inject constructor(
             pressures.add(point.pressure?.toFloat())
         }
 
-        // Obliczanie średniej kroczącej dla wykresu kalorii na minutę (okno 1 minuty = 60 pkt)
-        val smoothedCaloriesMin = if (caloriesMin.isNotEmpty()) {
-            caloriesMin.indices.map { index ->
-                val start = (index - 59).coerceAtLeast(0)
-                val window = caloriesMin.subList(start, index + 1).filterNotNull()
-                if (window.isEmpty()) null else window.average().toFloat()
-            }
-        } else {
-            caloriesMin
-        }
-
         // Obliczanie średniej długości kroku w czasie (okno 15s) z logiką fail-safe
         val rawStepLengthOverTime = if (points.isNotEmpty()) {
             points.indices.map { index ->
@@ -140,25 +129,14 @@ class SessionRepository @Inject constructor(
                 } else {
                     0.0
                 }
-            }
-        } else {
-            emptyList()
-        }
-
-        // Warunek 3: Proste wygładzanie (średnia z 3 ostatnich pomiarów)
-        val smoothedStepLengthOverTime = if (rawStepLengthOverTime.isNotEmpty()) {
-            rawStepLengthOverTime.indices.map { index ->
-                val start = (index - 2).coerceAtLeast(0)
-                val window = rawStepLengthOverTime.subList(start, index + 1)
-                window.average().toFloat()
-            }
+            }.map { it.toFloat() }
         } else {
             emptyList()
         }
 
         val chartData = mapOf(
             "bpm" to heartRates,
-            "kalorie_min" to smoothedCaloriesMin,
+            "kalorie_min" to caloriesMin,
             "kalorie_suma" to caloriesSum,
             "kroki_min" to stepsMin,
             "odl_kroki" to distanceSteps,
@@ -169,7 +147,7 @@ class SessionRepository @Inject constructor(
             "przewyzszenia_gora" to ascents,
             "przewyzszenia_dol" to descents,
             "pressure" to pressures,
-            "avg_step_length_over_time" to smoothedStepLengthOverTime
+            "avg_step_length_over_time" to rawStepLengthOverTime
         )
 
         val finalTotalDistanceGps = if (totalDistanceGps > 0) totalDistanceGps else (workout.distanceGps ?: 0.0)

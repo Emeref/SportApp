@@ -44,6 +44,8 @@ fun OverallStatsScreen(
     val startDate by viewModel.startDate.collectAsStateWithLifecycle()
     val endDate by viewModel.endDate.collectAsStateWithLifecycle()
     val chartMaxValues by viewModel.chartMaxValues.collectAsStateWithLifecycle()
+    val chartPointCount by viewModel.chartPointCount.collectAsStateWithLifecycle()
+    val chartDaySpan by viewModel.chartDaySpan.collectAsStateWithLifecycle()
     val mobileSettings by viewModel.mobileSettings.collectAsStateWithLifecycle()
 
     OverallStatsContent(
@@ -56,6 +58,8 @@ fun OverallStatsScreen(
         endDate = endDate,
         chartProducers = viewModel.chartProducers,
         chartMaxValues = chartMaxValues,
+        chartPointCount = chartPointCount,
+        chartDaySpan = chartDaySpan,
         activeIconTier = mobileSettings.activeIconTier,
         onTypeToggle = { viewModel.toggleTypeSelection(it) },
         onToggleAllTypes = { viewModel.toggleAllTypes() },
@@ -77,6 +81,8 @@ fun OverallStatsContent(
     endDate: Date?,
     chartProducers: Map<String, ChartEntryModelProducer>,
     chartMaxValues: Map<String, Double>,
+    chartPointCount: Int = 0,
+    chartDaySpan: Int = 1,
     activeIconTier: Int,
     onTypeToggle: (String) -> Unit,
     onToggleAllTypes: () -> Unit,
@@ -310,7 +316,9 @@ fun OverallStatsContent(
                                 overallRawData = rawData,
                                 isScrollEnabled = true,
                                 isZoomEnabled = true,
-                                isTimestampX = true
+                                isTimestampX = true,
+                                xSpanOverride = chartDaySpan,
+                                pointCountOverride = chartPointCount.takeIf { it > 0 }
                             )
                             Spacer(modifier = Modifier.height(24.dp))
                         }
