@@ -19,6 +19,17 @@ interface WorkoutDao {
     @Query("SELECT * FROM workouts WHERE isFinished = 1 ORDER BY startTime DESC")
     suspend fun getAllFinishedWorkoutsOnce(): List<WorkoutEntity>
 
+    @Query("UPDATE workouts SET isSynced = 1 WHERE id = :id")
+    suspend fun markWorkoutSynced(id: Long)
+
+    @Transaction
+    suspend fun finalizeWorkoutWithLaps(workout: WorkoutEntity, laps: List<WorkoutLap>) {
+        updateWorkout(workout)
+        if (laps.isNotEmpty()) {
+            updateLapsForWorkout(workout.id, laps)
+        }
+    }
+
     @Query("SELECT * FROM workouts WHERE id = :id")
     suspend fun getWorkoutById(id: Long): WorkoutEntity?
 

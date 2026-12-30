@@ -169,6 +169,14 @@ class MobileLocalizationConsistencyTest {
                 "LIVE_CHARTS_FILTER_ALL too long in TextsMobile$lang: '${texts.LIVE_CHARTS_FILTER_ALL}'",
                 texts.LIVE_CHARTS_FILTER_ALL.length <= 12
             )
+            assertTrue(
+                "START_TARGET_WATCH too long in TextsMobile$lang: '${texts.START_TARGET_WATCH}'",
+                texts.START_TARGET_WATCH.length <= 12
+            )
+            assertTrue(
+                "START_TARGET_PHONE too long in TextsMobile$lang: '${texts.START_TARGET_PHONE}'",
+                texts.START_TARGET_PHONE.length <= 12
+            )
         }
     }
 }

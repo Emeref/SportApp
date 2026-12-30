@@ -658,4 +658,19 @@ object TextsMobileDE : MobileTexts {
         if (count == 1) "Höhenmeter für 1 Aktivität neu berechnet" else "Höhenmeter für $count Aktivitäten neu berechnet"
     override val ELEVATION_MIGRATION_PARTIAL_TITLE = "Einige Aktivitäten nicht neu berechnet"
     override val ELEVATION_MIGRATION_PARTIAL_DESC = "Das System hat die Höhendaten für folgende Aktivitäten nicht neu berechnet und die Originalwerte wiederhergestellt:"
+
+    // Phone-only workout mode
+    override val START_TARGET_WATCH = "Uhr"
+    override val START_TARGET_PHONE = "Telefon"
+    override val PHONE_WORKOUT_SENSORS_PREFIX = "Telefonsensoren:"
+    override val PHONE_WORKOUT_SENSOR_BAROMETER = "Barometer"
+    override val PHONE_WORKOUT_SENSOR_STEPS = "Schrittzähler"
+    override val PHONE_WORKOUT_NO_HR_NOTE = "Ohne Uhr ist keine Herzfrequenz (HF) verfügbar; Kalorien werden geschätzt (MET)."
+    override val PHONE_WORKOUT_WATCH_OFFLINE_HINT = "Uhr offline — Start auf dem Telefon gewählt."
+    override val ERROR_WORKOUT_ALREADY_ACTIVE = "Ein anderes Training ist bereits aktiv"
+    override val PHONE_WORKOUT_STOP_CONFIRM_DESC = "Das Training wird auf dem Telefon beendet und gespeichert."
+    override val PHONE_WORKOUT_STARTING = "Telefonsensoren werden gestartet..."
+    override val PHONE_WORKOUT_CHARTS_WAITING = "Diagrammdaten vom Telefon werden erfasst..."
+    override val PERM_ACTIVITY_DENIED_TITLE = "Berechtigung für körperliche Aktivität fehlt"
+    override val PERM_ACTIVITY_DENIED_DESC = "Aktiviere die Berechtigung für körperliche Aktivität in den Einstellungen, um Schritte und Kadenz zu erfassen."
 }

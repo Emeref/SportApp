@@ -4,6 +4,7 @@ import com.example.sportapp.MobileTexts
 import com.example.sportapp.data.db.WorkoutEntity
 import com.example.sportapp.data.db.WorkoutPointEntity
 import com.example.sportapp.data.model.BaseType
+import com.example.sportapp.presentation.phoneworkout.PhoneCalorieEstimator
 import com.example.sportapp.presentation.settings.HealthData
 import com.example.sportapp.data.model.WorkoutDefinition
 import com.example.sportapp.data.model.WorkoutLap
@@ -284,24 +285,11 @@ class GpxImporter @Inject constructor() {
         return warnings
     }
 
-    private fun resolveBaseMet(baseType: String): Double {
-        return when (baseType) {
-            BaseType.RUNNING, BaseType.TREADMILL_RUNNING -> 10.0
-            BaseType.CYCLING, BaseType.MOUNTAIN_BIKING, BaseType.ROAD_BIKING -> 8.0
-            BaseType.WALKING, BaseType.SPEED_WALKING -> 4.0
-            BaseType.HIKING -> 6.0
-            BaseType.SWIMMING_POOL, BaseType.SWIMMING_OPEN_WATER -> 8.0
-            BaseType.STRENGTH_TRAINING, BaseType.CALISTHENICS -> 5.0
-            BaseType.HIIT -> 12.0
-            BaseType.YOGA, BaseType.PILATES -> 3.0
-            BaseType.FOOTBALL, BaseType.BASKETBALL -> 8.0
-            else -> 6.0
-        }
-    }
+    private fun resolveBaseMet(baseType: String): Double =
+        PhoneCalorieEstimator.resolveBaseMet(baseType)
 
-    private fun calculateMetCaloriesPerMinute(met: Double, weightKg: Double): Double {
-        return (met * 3.5 * weightKg) / 200.0
-    }
+    private fun calculateMetCaloriesPerMinute(met: Double, weightKg: Double): Double =
+        PhoneCalorieEstimator.calculateMetCaloriesPerMinute(met, weightKg)
 
     private fun calculateHrrCaloriesPerMinute(
         hr: Float,

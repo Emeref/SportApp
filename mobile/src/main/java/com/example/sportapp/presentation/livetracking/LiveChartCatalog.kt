@@ -171,7 +171,8 @@ object LiveChartCatalog {
     fun resolveVisibleCharts(
         definition: WorkoutDefinition?,
         detailChartSettings: List<WidgetItem>,
-        showAll: Boolean
+        showAll: Boolean,
+        excludeSensorIds: Set<String> = emptySet()
     ): LiveChartResolution {
         val orderedSettings = detailChartSettings.ifEmpty { ActivityDetailSettingsManager.DEFAULT_CHARTS }
         val recordingSensorIds: Set<String>? = definition?.sensors
@@ -185,6 +186,9 @@ object LiveChartCatalog {
             .filter { it.id != CHART_ID_MAP }
             .mapNotNull { specsById[it.id] }
             .filter { it.priority != LiveChartPriority.UNSUPPORTED }
+            .filter { spec ->
+                spec.sensorId == null || spec.sensorId !in excludeSensorIds
+            }
             .filter { spec ->
                 recordingSensorIds == null || (spec.sensorId != null && spec.sensorId in recordingSensorIds)
             }

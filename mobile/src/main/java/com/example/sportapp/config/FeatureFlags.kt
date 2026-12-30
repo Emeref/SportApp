@@ -18,10 +18,14 @@ data class AppFeatureFlags(
     val isExportSaeEnabled: Boolean = true,
     val isActivityTrimEnabled: Boolean = true,
     val isActivityCompareEnabled: Boolean = true,
-    val isLiveChartsEnabled: Boolean = true
+    val isLiveChartsEnabled: Boolean = true,
+    val isPhoneWorkoutEnabled: Boolean = true
 ) {
     val isEffectiveLiveChartsEnabled: Boolean
         get() = isLiveTrackingEnabled && isLiveChartsEnabled
+
+    val isEffectivePhoneWorkoutEnabled: Boolean
+        get() = isLiveTrackingEnabled && isPhoneWorkoutEnabled
 }
 
 interface FeatureFlagProvider {
@@ -40,6 +44,8 @@ interface FeatureFlagProvider {
     val isActivityTrimEnabled: Boolean get() = flags.isActivityTrimEnabled
     val isActivityCompareEnabled: Boolean get() = flags.isActivityCompareEnabled
     val isLiveChartsEnabled: Boolean get() = flags.isLiveChartsEnabled
+    val isPhoneWorkoutEnabled: Boolean get() = flags.isPhoneWorkoutEnabled
+    val isEffectivePhoneWorkoutEnabled: Boolean get() = flags.isEffectivePhoneWorkoutEnabled
 }
 
 @Singleton
@@ -57,7 +63,8 @@ class BuildConfigFeatureFlagProvider @Inject constructor() : FeatureFlagProvider
         isExportSaeEnabled = BuildConfig.FEATURE_EXPORT_SAE_ENABLED,
         isActivityTrimEnabled = BuildConfig.FEATURE_ACTIVITY_TRIM_ENABLED,
         isActivityCompareEnabled = BuildConfig.FEATURE_ACTIVITY_COMPARE_ENABLED,
-        isLiveChartsEnabled = BuildConfig.FEATURE_LIVE_CHARTS_ENABLED
+        isLiveChartsEnabled = BuildConfig.FEATURE_LIVE_CHARTS_ENABLED,
+        isPhoneWorkoutEnabled = BuildConfig.FEATURE_PHONE_WORKOUT_ENABLED
     )
 }
 

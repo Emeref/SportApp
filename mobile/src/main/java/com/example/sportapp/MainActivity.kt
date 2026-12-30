@@ -168,6 +168,11 @@ class MainActivity : ComponentActivity() {
                                             if (backStackEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
                                                 navController.popBackStack()
                                             }
+                                        },
+                                        onNavigateToActivityDetail = { workoutId ->
+                                            navController.navigate(Screen.ActivityDetail.createRoute(workoutId.toString())) {
+                                                popUpTo("live_tracking") { inclusive = true }
+                                            }
                                         }
                                     )
                                 }

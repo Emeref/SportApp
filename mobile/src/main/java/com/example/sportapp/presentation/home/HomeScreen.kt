@@ -1,5 +1,10 @@
 package com.example.sportapp.presentation.home
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandIn
 import androidx.compose.animation.shrinkOut
@@ -19,19 +24,25 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.MobileTexts
 import com.example.sportapp.R
 import com.example.sportapp.config.LocalFeatureFlags
+import com.example.sportapp.data.model.WorkoutDefinition
+import com.example.sportapp.data.model.WorkoutSensor
 import com.example.sportapp.data.model.getLocalizedActivityName
 import com.example.sportapp.presentation.definitions.getIconForName
 import com.example.sportapp.presentation.getAppLogoRes
+import com.example.sportapp.presentation.phoneworkout.PhoneSensorCapabilityResolver
+import com.example.sportapp.presentation.phoneworkout.PhoneWorkoutStatus
 import com.example.sportapp.presentation.settings.ReportingPeriod
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -51,6 +62,7 @@ fun HomeScreen(
 ) {
     val texts = LocalMobileTexts.current
     val featureFlags = LocalFeatureFlags.current
+    val context = LocalContext.current
     val stats by viewModel.stats.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
     val isElevationMigrating by viewModel.isElevationMigrating.collectAsStateWithLifecycle()
@@ -62,11 +74,45 @@ fun HomeScreen(
     val activeDefinition by viewModel.activeDefinition.collectAsState()
     val formattedDuration by viewModel.formattedDuration.collectAsState()
     val isPaused by viewModel.isPaused.collectAsState()
-    
+    val phoneWorkoutState by viewModel.phoneWorkoutState.collectAsStateWithLifecycle()
+    val isWatchConnected by viewModel.isWatchConnected.collectAsStateWithLifecycle()
+    val phoneSensorCapabilities by viewModel.phoneSensorCapabilities.collectAsStateWithLifecycle()
+
+    val isPhoneWorkoutActive = featureFlags.isEffectivePhoneWorkoutEnabled && phoneWorkoutState.isActiveOrPaused
+    val hasActiveWorkout = isPhoneWorkoutActive || activeWorkoutData != null
+
     val snackbarHostState = remember { SnackbarHostState() }
     var showSecretPopup by remember { mutableStateOf(false) }
     var showActivitySelection by remember { mutableStateOf(false) }
+    var startOnPhoneSelected by remember { mutableStateOf(false) }
+    var userToggledStartTarget by remember { mutableStateOf(false) }
+    var pendingPhoneDefinition by remember { mutableStateOf<WorkoutDefinition?>(null) }
     val sheetState = rememberModalBottomSheetState()
+
+    val phoneWorkoutPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        viewModel.refreshStartSheetEnvironment()
+        val def = pendingPhoneDefinition
+        pendingPhoneDefinition = null
+        if (def != null) {
+            viewModel.startActivityOnPhone(def)
+        }
+    }
+
+    LaunchedEffect(showActivitySelection) {
+        if (showActivitySelection) {
+            userToggledStartTarget = false
+            startOnPhoneSelected = featureFlags.isEffectivePhoneWorkoutEnabled && isWatchConnected == false
+            viewModel.refreshStartSheetEnvironment()
+        }
+    }
+
+    LaunchedEffect(isWatchConnected, showActivitySelection) {
+        if (showActivitySelection && featureFlags.isEffectivePhoneWorkoutEnabled && !userToggledStartTarget && isWatchConnected != null) {
+            startOnPhoneSelected = isWatchConnected == false
+        }
+    }
 
     val activeWidgets = settings.widgets.filter { it.isEnabled }
 
@@ -97,6 +143,7 @@ fun HomeScreen(
             val message = when (errorCode) {
                 "ERROR_WEARABLE_NOT_AVAILABLE" -> texts.ERROR_WEARABLE_NOT_AVAILABLE
                 "ERROR_NO_WATCH_CONNECTED" -> texts.ERROR_NO_WATCH_CONNECTED
+                HomeViewModel.ERROR_WORKOUT_ALREADY_ACTIVE -> texts.ERROR_WORKOUT_ALREADY_ACTIVE
                 else -> errorCode
             }
             snackbarHostState.showSnackbar(message)
@@ -181,8 +228,93 @@ fun HomeScreen(
                 Text(
                     text = texts.LIVE_TRACKING_SELECT_ACTIVITY,
                     style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(bottom = 16.dp)
+                    modifier = Modifier.padding(bottom = 12.dp)
                 )
+
+                if (featureFlags.isEffectivePhoneWorkoutEnabled) {
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                    ) {
+                        SegmentedButton(
+                            selected = !startOnPhoneSelected,
+                            onClick = {
+                                userToggledStartTarget = true
+                                startOnPhoneSelected = false
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.Watch,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        ) {
+                            Text(texts.START_TARGET_WATCH)
+                        }
+                        SegmentedButton(
+                            selected = startOnPhoneSelected,
+                            onClick = {
+                                userToggledStartTarget = true
+                                startOnPhoneSelected = true
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.Smartphone,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        ) {
+                            Text(texts.START_TARGET_PHONE)
+                        }
+                    }
+
+                    if (startOnPhoneSelected) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (isWatchConnected == false) {
+                                    Text(
+                                        text = texts.PHONE_WORKOUT_WATCH_OFFLINE_HINT,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                val availableSensors = buildList {
+                                    if (phoneSensorCapabilities.hasGpsHardware) add("GPS")
+                                    if (phoneSensorCapabilities.hasBarometer) add(texts.PHONE_WORKOUT_SENSOR_BAROMETER)
+                                    if (phoneSensorCapabilities.hasStepCounter) add(texts.PHONE_WORKOUT_SENSOR_STEPS)
+                                }
+                                if (availableSensors.isNotEmpty()) {
+                                    Text(
+                                        text = "${texts.PHONE_WORKOUT_SENSORS_PREFIX} ${availableSensors.joinToString(", ")}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = texts.PHONE_WORKOUT_NO_HR_NOTE,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
                 LazyColumn {
                     items(locationDefinitions, key = { it.id }) { definition ->
                         ListItem(
@@ -195,8 +327,33 @@ fun HomeScreen(
                                 )
                             },
                             modifier = Modifier.clickable {
-                                viewModel.startActivityOnWatch(definition)
                                 showActivitySelection = false
+                                if (featureFlags.isEffectivePhoneWorkoutEnabled && startOnPhoneSelected) {
+                                    val caps = PhoneSensorCapabilityResolver.detect(context)
+                                    val plan = PhoneSensorCapabilityResolver.resolveHardwarePlan(definition, caps)
+                                    val missingPermissions = buildList {
+                                        if (plan.needsLocationPermissionWarning) {
+                                            add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                        }
+                                        if (plan.needsActivityPermissionWarning) {
+                                            add(Manifest.permission.ACTIVITY_RECOGNITION)
+                                        }
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            add(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    }
+                                    if (missingPermissions.isNotEmpty()) {
+                                        pendingPhoneDefinition = definition
+                                        phoneWorkoutPermissionLauncher.launch(missingPermissions.toTypedArray())
+                                    } else {
+                                        viewModel.startActivityOnPhone(definition)
+                                    }
+                                } else {
+                                    viewModel.startActivityOnWatch(definition)
+                                }
                             }
                         )
                     }
@@ -238,7 +395,7 @@ fun HomeScreen(
         },
         floatingActionButton = {
             if (featureFlags.isLiveTrackingEnabled) {
-                if (activeWorkoutData == null) {
+                if (!hasActiveWorkout) {
                     FloatingActionButton(onClick = { showActivitySelection = true }) {
                         Icon(Icons.Default.Add, contentDescription = texts.HOME_START_LIVE)
                     }
@@ -292,19 +449,36 @@ fun HomeScreen(
 
             item(key = "active_workout") {
                 AnimatedVisibility(
-                    visible = featureFlags.isLiveTrackingEnabled && activeWorkoutData != null,
+                    visible = featureFlags.isLiveTrackingEnabled && hasActiveWorkout,
                     enter = expandIn(),
                     exit = shrinkOut()
                 ) {
-                    ActiveWorkoutCard(
-                        definitionName = getLocalizedActivityName(activeDefinition?.name ?: texts.HOME_ACTIVE_WORKOUT, texts),
-                        iconName = activeDefinition?.iconName ?: "DirectionsRun",
-                        duration = formattedDuration,
-                        isPaused = isPaused,
-                        data = activeWorkoutData ?: emptyMap(),
-                        texts = texts,
-                        onClick = onNavigateToLiveTracking
-                    )
+                    if (isPhoneWorkoutActive) {
+                        ActiveWorkoutCard(
+                            definitionName = getLocalizedActivityName(
+                                phoneWorkoutState.definition?.name ?: texts.HOME_ACTIVE_WORKOUT,
+                                texts
+                            ),
+                            iconName = phoneWorkoutState.definition?.iconName ?: "DirectionsRun",
+                            duration = formatDuration(phoneWorkoutState.durationSeconds),
+                            isPaused = phoneWorkoutState.status == PhoneWorkoutStatus.PAUSED,
+                            data = phoneWorkoutState.liveMetrics,
+                            sourceBadge = texts.START_TARGET_PHONE,
+                            texts = texts,
+                            onClick = onNavigateToLiveTracking
+                        )
+                    } else {
+                        ActiveWorkoutCard(
+                            definitionName = getLocalizedActivityName(activeDefinition?.name ?: texts.HOME_ACTIVE_WORKOUT, texts),
+                            iconName = activeDefinition?.iconName ?: "DirectionsRun",
+                            duration = formattedDuration,
+                            isPaused = isPaused,
+                            data = activeWorkoutData ?: emptyMap(),
+                            sourceBadge = null,
+                            texts = texts,
+                            onClick = onNavigateToLiveTracking
+                        )
+                    }
                 }
             }
 
@@ -365,6 +539,7 @@ fun ActiveWorkoutCard(
     duration: String,
     isPaused: Boolean = false,
     data: Map<String, String>,
+    sourceBadge: String? = null,
     texts: MobileTexts,
     onClick: () -> Unit
 ) {
@@ -393,11 +568,29 @@ fun ActiveWorkoutCard(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
-                        Text(
-                            text = definitionName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = definitionName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (!sourceBadge.isNullOrBlank()) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                    shape = MaterialTheme.shapes.small
+                                ) {
+                                    Text(
+                                        text = sourceBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
                         if (isPaused) {
                             Text(
                                 text = texts.LIVE_TRACKING_PAUSED,

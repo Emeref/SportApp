@@ -20,6 +20,10 @@ import com.example.sportapp.data.db.LiveMetricSampleDao
 import com.example.sportapp.data.db.LiveMetricSampleEntity
 import com.example.sportapp.data.model.WorkoutDefinition
 import com.example.sportapp.data.model.WorkoutSensor
+import com.example.sportapp.presentation.phoneworkout.LiveSessionSource
+import com.example.sportapp.presentation.phoneworkout.PhoneHardwarePlan
+import com.example.sportapp.presentation.phoneworkout.PhoneWorkoutSessionController
+import com.example.sportapp.presentation.phoneworkout.PhoneWorkoutStatus
 import com.example.sportapp.presentation.settings.AppMapType
 import com.example.sportapp.presentation.settings.MobileSettingsManager
 import com.example.sportapp.presentation.settings.MobileSettingsState
@@ -58,7 +62,8 @@ class LiveTrackingViewModel(
     private val activityDetailSettingsManager: ActivityDetailSettingsManager = ActivityDetailSettingsManager(context),
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val phoneWorkoutSessionController: PhoneWorkoutSessionController? = null
 ) : ViewModel(), DataClient.OnDataChangedListener, MessageClient.OnMessageReceivedListener {
 
     @Inject
@@ -68,7 +73,8 @@ class LiveTrackingViewModel(
         liveMetricSampleDao: LiveMetricSampleDao,
         repository: IWorkoutRepository,
         mobileSettingsManager: MobileSettingsManager,
-        savedStateHandle: SavedStateHandle
+        savedStateHandle: SavedStateHandle,
+        phoneWorkoutSessionController: PhoneWorkoutSessionController
     ) : this(
         context = context,
         liveLocationDao = liveLocationDao,
@@ -79,7 +85,8 @@ class LiveTrackingViewModel(
         activityDetailSettingsManager = ActivityDetailSettingsManager(context),
         computationDispatcher = Dispatchers.Default,
         ioDispatcher = Dispatchers.IO,
-        clock = { System.currentTimeMillis() }
+        clock = { System.currentTimeMillis() },
+        phoneWorkoutSessionController = phoneWorkoutSessionController
     )
 
     private val dataClient by lazy { Wearable.getDataClient(context) }
@@ -109,6 +116,19 @@ class LiveTrackingViewModel(
     
     private val _isPaused = MutableStateFlow(false)
     val isPaused = _isPaused.asStateFlow()
+
+    private val _sessionSource = MutableStateFlow(
+        if (phoneWorkoutSessionController?.isSessionActive == true) LiveSessionSource.PHONE else LiveSessionSource.WATCH
+    )
+    val sessionSource: StateFlow<LiveSessionSource> = _sessionSource.asStateFlow()
+
+    private val _phoneHardwarePlan = MutableStateFlow<PhoneHardwarePlan?>(
+        phoneWorkoutSessionController?.state?.value?.hardwarePlan
+    )
+    val phoneHardwarePlan: StateFlow<PhoneHardwarePlan?> = _phoneHardwarePlan.asStateFlow()
+
+    val completedPhoneWorkoutId: StateFlow<Long?> =
+        phoneWorkoutSessionController?.completedWorkoutId ?: MutableStateFlow<Long?>(null).asStateFlow()
 
     private val _remoteControlError = MutableSharedFlow<String>()
     val remoteControlError = _remoteControlError.asSharedFlow()
@@ -174,10 +194,42 @@ class LiveTrackingViewModel(
         dataClient.addListener(this)
         messageClient.addListener(this)
 
-        // Usuwanie starych punktów przy wejściu/startie aktywności
+        // Obsługa sesji rejestrowanej bezpośrednio na telefonie (PhoneWorkoutService)
+        phoneWorkoutSessionController?.let { controller ->
+            viewModelScope.launch {
+                controller.state.collect { phoneState ->
+                    if (phoneState.status == PhoneWorkoutStatus.ACTIVE ||
+                        phoneState.status == PhoneWorkoutStatus.PAUSED ||
+                        phoneState.status == PhoneWorkoutStatus.FINISHED
+                    ) {
+                        if (_sessionSource.value != LiveSessionSource.PHONE) {
+                            _sessionSource.value = LiveSessionSource.PHONE
+                            stopLiveSubscription()
+                            stopTrackingService()
+                        }
+                        phoneState.definition?.let { _activeDefinition.value = it }
+                        _sensorData.value = phoneState.liveMetrics
+                        _isPaused.value = (phoneState.status == PhoneWorkoutStatus.PAUSED)
+                        _isFinished.value = (phoneState.status == PhoneWorkoutStatus.FINISHED)
+                        _currentDurationSeconds.value = phoneState.durationSeconds
+                        _phoneHardwarePlan.value = phoneState.hardwarePlan
+                        _isSignalStale.value = false
+                        if (phoneState.sessionStartTime > 0L && _sessionStartTime.value != phoneState.sessionStartTime) {
+                            _sessionStartTime.value = phoneState.sessionStartTime
+                        }
+                    } else if (_sessionSource.value == LiveSessionSource.PHONE) {
+                        _sessionSource.value = LiveSessionSource.WATCH
+                        _phoneHardwarePlan.value = null
+                    }
+                }
+            }
+        }
+
+        // Usuwanie starych punktów przy wejściu/startie aktywności (wyłącznie w trybie zegarka —
+        // w trybie telefonu cyklem tabel live zarządza PhoneWorkoutService)
         viewModelScope.launch {
             _sessionStartTime.collect { startTime ->
-                if (startTime != 0L) {
+                if (startTime != 0L && _sessionSource.value != LiveSessionSource.PHONE) {
                     Log.d("LiveTrackingVM", "Clearing live location points older than $startTime")
                     liveLocationDao.deletePointsBefore(startTime)
                     withContext(ioDispatcher) {
@@ -188,10 +240,11 @@ class LiveTrackingViewModel(
             }
         }
         
-        // Pętla timera lokalnego
+        // Pętla timera lokalnego (tylko w trybie zegarka; w trybie telefonu 1 Hz steruje PhoneWorkoutService)
         viewModelScope.launch {
             while (true) {
                 delay(1000)
+                if (_sessionSource.value == LiveSessionSource.PHONE) continue
                 if (!_isFinished.value && !_isPaused.value && _sessionStartTime.value != 0L) {
                     _currentDurationSeconds.value++
                     val lastAt = _lastSampleReceivedAtMillis.value
@@ -219,8 +272,8 @@ class LiveTrackingViewModel(
         }
         viewModelScope.launch {
             combine(
-                combine(_sessionStartTime, sessionSamplesFlow, _activeDefinition, detailChartsFlow) { startTime, samples, def, detailCharts ->
-                    LiveChartDataInputs(startTime, samples, def, detailCharts)
+                combine(_sessionStartTime, sessionSamplesFlow, _activeDefinition, detailChartsFlow, _sessionSource) { startTime, samples, def, detailCharts, source ->
+                    LiveChartDataInputs(startTime, samples, def, detailCharts, source)
                 },
                 combine(
                     _showAllLiveCharts,
@@ -237,6 +290,7 @@ class LiveTrackingViewModel(
                     samples = data.samples,
                     definition = data.definition,
                     detailCharts = data.detailCharts,
+                    sessionSource = data.sessionSource,
                     showAll = inputs.showAll,
                     settings = inputs.settings,
                     isStale = inputs.isStale,
@@ -258,11 +312,17 @@ class LiveTrackingViewModel(
                         return@collectLatest
                     }
 
+                    val excludeSensors = if (input.sessionSource == LiveSessionSource.PHONE) {
+                        setOf(WorkoutSensor.HEART_RATE.id)
+                    } else {
+                        emptySet()
+                    }
                     val resolution = withContext(computationDispatcher) {
                         val chartRes = LiveChartCatalog.resolveVisibleCharts(
                             definition = input.definition,
                             detailChartSettings = input.detailCharts,
-                            showAll = input.showAll
+                            showAll = input.showAll,
+                            excludeSensorIds = excludeSensors
                         )
                         val zoneBands = HeartRateMath.buildStaticZoneBands(input.settings.healthData.maxHR)
                         val hasGaps = LiveChartSeriesBuilder.hasTimeGaps(input.samples, input.gapThresholdSeconds)
@@ -316,22 +376,23 @@ class LiveTrackingViewModel(
                 }
         }
         
-        // Obserwuj bazę danych ORAZ sessionStartTime w poszukiwaniu zakończenia AKTUALNEJ aktywności
+        // Obserwuj bazę danych ORAZ sessionStartTime w poszukiwaniu zakończenia AKTUALNEJ aktywności (tryb zegarka)
         viewModelScope.launch {
             combine(_sessionStartTime, repository.getAllWorkouts()) { startTime, workouts ->
-                if (startTime != 0L) {
+                if (startTime != 0L && _sessionSource.value != LiveSessionSource.PHONE) {
                     workouts.find { it.startTime == startTime }
                 } else null
             }.collect { currentWorkout ->
-                if (currentWorkout?.isFinished == true && !_isFinished.value) {
+                if (currentWorkout?.isFinished == true && !_isFinished.value && _sessionSource.value != LiveSessionSource.PHONE) {
                     Log.d("LiveTrackingVM", "Detected current workout finished in DB, stopping service")
                     markSessionFinished()
                 }
             }
         }
 
-        // Sprawdzamy stan początkowy (wybieramy najświeższy DataItem /workout_data)
+        // Sprawdzamy stan początkowy (wybieramy najświeższy DataItem /workout_data) — pomijane gdy trwa sesja z telefonu
         viewModelScope.launch {
+            if (_sessionSource.value == LiveSessionSource.PHONE) return@launch
             try {
                 val dataItemBuffer = dataClient.dataItems.await()
                 try {
@@ -445,6 +506,10 @@ class LiveTrackingViewModel(
      */
     fun setScreenVisible(visible: Boolean) {
         isScreenVisible = visible
+        if (_sessionSource.value == LiveSessionSource.PHONE) {
+            stopLiveSubscription()
+            return
+        }
         if (visible) {
             if (_isFinished.value) return
             if (liveSubscriptionJob?.isActive == true) return
@@ -567,6 +632,14 @@ class LiveTrackingViewModel(
     }
 
     fun togglePauseOnWatch() {
+        if (_sessionSource.value == LiveSessionSource.PHONE) {
+            if (_isPaused.value) {
+                phoneWorkoutSessionController?.resumeWorkout()
+            } else {
+                phoneWorkoutSessionController?.pauseWorkout()
+            }
+            return
+        }
         val command = resolvePauseControlPayload(_isPaused.value)
         sendRemoteControl(
             path = LiveSessionProtocol.PATH_PAUSE_RESUME_ACTIVITY,
@@ -574,7 +647,24 @@ class LiveTrackingViewModel(
         )
     }
 
-    fun stopOnWatch() = sendRemoteControl(LiveSessionProtocol.PATH_STOP_ACTIVITY)
+    fun stopOnWatch() {
+        if (_sessionSource.value == LiveSessionSource.PHONE) {
+            phoneWorkoutSessionController?.stopWorkout()
+            return
+        }
+        sendRemoteControl(LiveSessionProtocol.PATH_STOP_ACTIVITY)
+    }
+
+    fun consumeCompletedPhoneWorkout() {
+        phoneWorkoutSessionController?.clearCompletedWorkoutId()
+        clearLiveTrackingData()
+    }
+
+    fun refreshPhonePermissions() {
+        if (_sessionSource.value == LiveSessionSource.PHONE) {
+            phoneWorkoutSessionController?.refreshPermissions()
+        }
+    }
 
     private fun sendRemoteControl(path: String, payload: ByteArray? = null) {
         viewModelScope.launch {
@@ -595,6 +685,7 @@ class LiveTrackingViewModel(
     }
 
     override fun onMessageReceived(event: MessageEvent) {
+        if (_sessionSource.value == LiveSessionSource.PHONE) return
         when (event.path) {
             LiveSessionProtocol.PATH_LIVE_METRICS -> {
                 LiveSessionProtocol.parseMetrics(event.data)?.let { payload ->
@@ -738,6 +829,7 @@ class LiveTrackingViewModel(
 
     override fun onDataChanged(dataEvents: DataEventBuffer) {
         try {
+            if (_sessionSource.value == LiveSessionSource.PHONE) return
             dataEvents.forEach { event ->
                 if (event.type == DataEvent.TYPE_CHANGED && event.dataItem.uri.path == LiveSessionProtocol.PATH_WORKOUT_DATA) {
                     processDataMap(DataMapItem.fromDataItem(event.dataItem).dataMap)
@@ -1005,7 +1097,8 @@ private data class LiveChartDataInputs(
     val sessionStartTime: Long,
     val samples: List<LiveMetricSampleEntity>,
     val definition: WorkoutDefinition?,
-    val detailCharts: List<com.example.sportapp.presentation.settings.WidgetItem>
+    val detailCharts: List<com.example.sportapp.presentation.settings.WidgetItem>,
+    val sessionSource: LiveSessionSource
 )
 
 private data class LiveChartInputs(
@@ -1021,6 +1114,7 @@ private data class LiveChartPipelineInput(
     val samples: List<LiveMetricSampleEntity>,
     val definition: WorkoutDefinition?,
     val detailCharts: List<com.example.sportapp.presentation.settings.WidgetItem>,
+    val sessionSource: LiveSessionSource,
     val showAll: Boolean,
     val settings: MobileSettingsState,
     val isStale: Boolean,

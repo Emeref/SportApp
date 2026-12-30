@@ -658,4 +658,19 @@ object TextsMobilePT : MobileTexts {
         if (count == 1) "Desnível recalculado para 1 atividade" else "Desnível recalculado para $count atividades"
     override val ELEVATION_MIGRATION_PARTIAL_TITLE = "Algumas atividades não foram recalculadas"
     override val ELEVATION_MIGRATION_PARTIAL_DESC = "O sistema não recalculou os dados de desnível para as seguintes atividades e restaurou os valores originais:"
+
+    // Phone-only workout mode
+    override val START_TARGET_WATCH = "Relógio"
+    override val START_TARGET_PHONE = "Telemóvel"
+    override val PHONE_WORKOUT_SENSORS_PREFIX = "Sensores do telemóvel:"
+    override val PHONE_WORKOUT_SENSOR_BAROMETER = "Barómetro"
+    override val PHONE_WORKOUT_SENSOR_STEPS = "Pedómetro"
+    override val PHONE_WORKOUT_NO_HR_NOTE = "Sem relógio não há medição de pulso (FC); calorias estimadas (MET)."
+    override val PHONE_WORKOUT_WATCH_OFFLINE_HINT = "Relógio offline — início no telemóvel selecionado."
+    override val ERROR_WORKOUT_ALREADY_ACTIVE = "Outro treino já está ativo"
+    override val PHONE_WORKOUT_STOP_CONFIRM_DESC = "O treino será terminado e guardado no telemóvel."
+    override val PHONE_WORKOUT_STARTING = "A iniciar sensores do telemóvel..."
+    override val PHONE_WORKOUT_CHARTS_WAITING = "A recolher dados dos gráficos do telemóvel..."
+    override val PERM_ACTIVITY_DENIED_TITLE = "Permissão de atividade física negada"
+    override val PERM_ACTIVITY_DENIED_DESC = "Ative a permissão de atividade física nas definições para contar passos e cadência no telemóvel."
 }

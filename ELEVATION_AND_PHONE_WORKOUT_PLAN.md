@@ -11,7 +11,7 @@
 
 1. [x] Aktualizacja zasady czyszczenia lokalnego `/releases/` w [agents.md](file:///c:/Users/konra/AndroidStudioProjects/SportApp/agents.md#L58-L59) (niniejszy PR `docs/roadmap-elevation-phone-workout`).
 2. [x] **Etap 1 — Zadanie #2:** Naprawa zawyżonych przewyższeń (branch `fix/elevation-accuracy`) + PR z zielonym CI + automatyczne wydanie kolejnej wersji SemVer.
-3. [ ] **Etap 2 — Zadanie #3:** Start i rejestracja aktywności z samej komórki + synchronizacja podsumowań `:mobile -> :wear` (branch `feat/phone-only-workout`) + PR z zielonym CI + automatyczne wydanie kolejnej wersji SemVer.
+3. [x] **Etap 2 — Zadanie #3:** Start i rejestracja aktywności z samej komórki + synchronizacja podsumowań `:mobile -> :wear` (branch `feat/phone-only-workout`) + PR z zielonym CI + automatyczne wydanie kolejnej wersji SemVer.
 4. [ ] **Checkpoint za 4 tygodnie od wdrożenia Etapu 1** (~`2027-01-27`): empiryczna weryfikacja nowych realnych treningów pod kątem poprawności naliczania przewyższeń (decyzja: utrzymanie algorytmu vs kalibracja/przebudowa).
 5. [ ] **Etap przyszły — Zadanie #1:** Przygotowanie produkcyjne pod Google Play i Google Maps (osobny etap przed ewentualną publikacją w Sklepie Play).
 6. [ ] **Etap przyszły — Usprawnienia wykresów (`:mobile`):** wygładzenie linii wykresów (np. SMA-5) przy zachowaniu dokładnej wartości surowej w tooltipie oraz blokada przesuwania wykresu prawo-lewo w widoku domyślnym (odblokowanie dopiero po przybliżeniu).
@@ -113,18 +113,18 @@
 - **Efekt:** spójne statystyki w `SummaryManager` (`StatisticsScreen`) oraz komplikacji zegarka (`MainComplicationService`).
 
 ### Atomowe kroki wdrożenia
-- [ ] **Krok 3.1 — Manifest, uprawnienia i feature flag:**
+- [x] **Krok 3.1 — Manifest, uprawnienia i feature flag:**
   - Dodanie `ACTIVITY_RECOGNITION`, `FOREGROUND_SERVICE_HEALTH`, `WAKE_LOCK`, rejestracja `PhoneWorkoutService`, flaga `feature.phone_workout.enabled=true` w [feature-flags.properties](file:///c:/Users/konra/AndroidStudioProjects/SportApp/feature-flags.properties) + `FeatureFlags`.
-- [ ] **Krok 3.2 — Warstwa domenowa i sensory:**
+- [x] **Krok 3.2 — Warstwa domenowa i sensory:**
   - `PhoneSensorCapabilities`, `PhoneCalorieEstimator` (współdzielony z `GpxImporter`), `PhoneWorkoutLogger` (na bazie `ElevationProcessor` z Zadania #2), `PhoneActiveSessionStore` w DataStore.
-- [ ] **Krok 3.3 — `PhoneWorkoutService` i `PhoneWorkoutSessionController`:**
+- [x] **Krok 3.3 — `PhoneWorkoutService` i `PhoneWorkoutSessionController`:**
   - Oddzielna usługa (zero regresji dla `LiveTrackingService`), pętla 1 Hz, bufor RAM + flush co 15 s / pauza / stop, `PARTIAL_WAKE_LOCK`, zapis do `workouts`, `workout_points`, `workout_laps` (`LapManager`), `live_location_points` i `live_metric_samples`, crash recovery, opcjonalny auto-eksport Health Connect.
-- [ ] **Krok 3.4 — Synchronizacja podsumowań `:mobile -> :wear`:**
+- [x] **Krok 3.4 — Synchronizacja podsumowań `:mobile -> :wear`:**
   - `MobileWorkoutSummarySyncManager` w `:mobile` wysyłający `/mobile_workout_summaries/<startTime>` po zakończeniu treningu na telefonie (i przy ręcznym syncu), obsługa w `WearSyncService` + `wear/src/main/AndroidManifest.xml`, deduplikacja po `(startTime, activityName)` z `isSynced = true, isFinished = true`, odświeżenie statystyk i komplikacji zegarka.
-- [ ] **Krok 3.5 — UI i tłumaczenia (7 języków `MobileTexts`):**
+- [x] **Krok 3.5 — UI i tłumaczenia (7 języków `MobileTexts`):**
   - `HomeScreen` + `HomeViewModel`: przełącznik `Zegarek | Telefon` w arkuszu `+`, domyślny `Zegarek` gdy podłączony i auto-wybór `Telefon` gdy brak zegarka, podgląd dostępnych sensorów telefonu, obsługa „Brak uprawnień”.
   - `LiveTrackingViewModel` + `LiveTrackingScreen`: obsługa `LiveSessionSource.PHONE`, lokalne Pauza/Wznów/Stop, ukrycie pigułki HR na mapie, blokada jednoczesnej sesji telefon + zegarek, przejście do `ActivityDetailScreen` po zakończeniu.
-- [ ] **Krok 3.6 — Testy, weryfikacja sprzętowa, PR, CI i wydanie:**
+- [x] **Krok 3.6 — Testy, weryfikacja sprzętowa, PR, CI i wydanie:**
   - Testy jednostkowe i UI w `:mobile` (dostępność sensorów, brak barometru/kroków, MET, pauza/wznów, zapis Room + okrążenia + `live_metric_samples`, brak regresji trybu zegarka) oraz w `:wear` (odbiór `/mobile_workout_summaries/`, deduplikacja, anty-pętla `isSynced = true`).
   - Weryfikacja sprzętowa na Pixel 10 + Pixel Watch 4 z bramką `scripts/verify_device_baseline.ps1` (`Snapshot` -> `Verify`).
   - PR z zielonym CI (`test` + `📊 Raport Jakości Kodu (Testy)`), merge do `master` i automatyczne wydanie kolejnej wersji SemVer (+ upload na Drive i czyszczenie `/releases/`).
