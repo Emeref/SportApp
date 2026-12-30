@@ -4,6 +4,24 @@ Wszystkie istotne zmiany w aplikacji SportApp (`:mobile` i `:wear`) są dokument
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-30
+
+### Dodano
+- Deterministyczny silnik filtracji wysokości `ElevationProcessor` w `:wear` i `:mobile`: filtr medianowy (okno 5 próbek), 3-próbkowy warmup punktu odniesienia, limit prędkości pionowej zakotwiczony na poprzedniej medianie (`2.5 m/s`; `5.0 m/s` dla `Skiing`/`Snowboarding`), czasowa EMA zależna od `dt` (`τ = 4.4814 s`, `α = 0.20` przy 1 Hz), kierunkowa histereza (`FLAT`/`ASCENDING`/`DESCENDING`, próg `3.0 m` dla barometru i `5.0 m` dla samego GPS) oraz bramkowanie postoju z 10 s re-anchorem dryftu pogodowego (wyłączone dla sportów pionowych: `StairClimbing`, `StairClimbingMachine`, `RockClimbing`, `Bouldering`).
+- Przebudowany `AltitudeManager` (`:wear` i `:mobile`): kalibracja offsetu barometru dopiero po 3 stabilnych fixach GPS (`verticalAccuracyMeters <= 15 m`), preferencja `Location.mslAltitudeMeters` na API 34+, blokada spójności układu odniesienia (MSL vs WGS84 bez skoków geoidy), odrzucanie nieprawidłowych `verticalAccuracyMeters <= 0f / NaN`, fallback po 5 fixach w kanionie miejskim z zachowaniem wcześniejszych precyzyjnych próbek, podsekundowa mediana(5) ciśnienia z czyszczeniem na granicy pauzy, powolna kompensacja dryftu pogodowego (`<= 0.02 m`/fix przy dokładności `<= 10 m`) oraz automatyczny fallback na wysokość GPS (`<= 35 m`) przy braku barometru.
+- Jednorazowa, automatyczna migracja przewyższeń dla wszystkich zapisanych historycznych aktywności przy starcie po aktualizacji (`ElevationMigrationManager` w `:mobile` oraz `WearElevationMigrationManager` w `:wear`, zastępująca ręczny przycisk z niezmergowanego `0.4.0`): strumieniowa kopia zapasowa w `filesDir/elevation_migration_backup/` przed pierwszą zmianą (z obsługą `NaN`/`Infinity`), celowany 4-kolumnowy SQL `UPDATE` bez nadpisywania flag synchronizacji (`isSynced`, `hc_session_id`, `isExportedToStrava`) i bez osieroconych punktów, rygorystyczna weryfikacja spójności po ponownym odczycie z Room (w tym początkowych punktów `altitude == null` oraz `workout_laps`), atomowy rollback 1:1 w razie problemu oraz trwały dialog na `HomeScreen` z listą konkretnych nieprzeliczonych aktywności (w 7 językach `MobileTexts`).
+- Nowe i rozszerzone testy jednostkowe/integracyjne: `ElevationProcessorTest`, `AltitudeManagerTest`, `ElevationMigrationManagerTest`, `WearElevationMigrationManagerTest`, `ElevationAndRecalculationTest`, `HomeViewModelTest`, `WorkoutMathTest`, `OrphanedWorkoutRecoveryTest` i `MobileLocalizationConsistencyTest` (`232/232` zielonych: `168` `:mobile`, `64` `:wear`).
+
+### Zmieniono
+- Podniesiono wersję aplikacji w `gradle.properties` do `0.4.1` (`APP_BASE_VERSION_CODE=5`: `:mobile = 10005`, `:wear = 20005`, z pominięciem niezmergowanego `0.4.0` / `4` dla zachowania monotoniczności kodów wersji).
+- Ujednolicono obliczanie przewyższeń we wszystkich ścieżkach aplikacji przez `ElevationProcessor`: `WorkoutService`, `WorkoutLogger`, `WorkoutMath`, `OrphanedWorkoutRecoveryManager` (`:wear`) oraz `SessionRepository`, `GpxImporter` i `WorkoutRepository.trimWorkout` (`:mobile`); podniesiono progi histerezy w `AppConstants` (`ELEVATION_THRESHOLD_BAROMETER = 3.0`, `ELEVATION_THRESHOLD_GPS = 5.0`).
+- Zaktualizowano [agents.md](agents.md) o zasadę usuwania lokalnych instalatorów z `/releases/` natychmiast po zweryfikowanym wgraniu wszystkich 4 APK na Dysk Google (`SportApp_Wersje`), oraz zapisano plany prac w `ELEVATION_AND_PHONE_WORKOUT_PLAN.md` i `TODO.md` (w tym 4-tygodniowy checkpoint empiryczny przewyższeń ~`2027-01-27` oraz 2 nowe zadania usprawnień wykresów).
+
+### Naprawiono
+- Zawyżone sumy podejść i zejść (`totalAscent`/`totalDescent`) na trasach z szumem barometru, podmuchami wiatru oraz podczas postoju.
+- `WorkoutService` / `WorkoutLogger`: zachowanie granic pauzy/wznowienia w `performSave()`, synchronizacja `elevationLock`, brak fałszywego postoju po zakończeniu kalibracyjnego GPS oraz poprawne zapisywanie `minAltitude`.
+- `GpxImporter`: przypisywanie właściwego `baseType = definition.baseType` do zaimportowanego `WorkoutEntity` oraz uwzględnianie rzeczywistego `dt` nad lukami bez wysokości.
+
 ## [0.3.0] - 2026-12-29
 
 ### Dodano
