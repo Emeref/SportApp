@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,12 +95,13 @@ fun ActivityDetailScreen(
     val selectedWidgetId by viewModel.selectedWidgetId.collectAsStateWithLifecycle()
     val highlightedPoint by viewModel.highlightedPoint.collectAsStateWithLifecycle()
     val highlightedSegment by viewModel.highlightedSegment.collectAsStateWithLifecycle()
+    val chartMeta by viewModel.chartMeta.collectAsStateWithLifecycle()
 
     val scope = rememberCoroutineScope()
-    var isIntervalsExpanded by remember { mutableStateOf(false) }
-    var isHrZonesExpanded by remember { mutableStateOf(false) }
+    var isIntervalsExpanded by rememberSaveable { mutableStateOf(false) }
+    var isHrZonesExpanded by rememberSaveable { mutableStateOf(false) }
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
-    var isMapFullScreen by remember { mutableStateOf(false) }
+    var isMapFullScreen by rememberSaveable { mutableStateOf(false) }
     var showPermissionRationale by remember { mutableStateOf(false) }
     var showExportedText by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
@@ -424,9 +426,18 @@ fun ActivityDetailScreen(
                             }
                             "bpm" -> {
                                 val producer = viewModel.chartProducers["bpm"]
-                                if (producer != null && (data.charts["bpm"]?.filterNotNull()?.isNotEmpty() == true)) {
+                                if (producer != null && (data.charts["bpm"]?.any { it != null && it.isFinite() } == true)) {
+                                    val meta = chartMeta["bpm"]
                                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                        HeartRateChartSection(texts.DETAIL_HEART_RATE, producer, data.times, hrZoneResult, useDataYRange = true) { selectedIndex = it }
+                                        HeartRateChartSection(
+                                            title = texts.DETAIL_HEART_RATE,
+                                            producer = producer,
+                                            detailTimes = data.times,
+                                            hrZoneResult = hrZoneResult,
+                                            useDataYRange = true,
+                                            xSpanOverride = meta?.xSpan,
+                                            pointCountOverride = meta?.pointCount
+                                        ) { selectedIndex = it }
                                     }
                                     hrZoneResult?.let { result ->
                                         Spacer(modifier = Modifier.height(24.dp))
@@ -441,7 +452,8 @@ fun ActivityDetailScreen(
                             }
                             else -> {
                                 val producer = viewModel.chartProducers[widget.id]
-                                if (producer != null && (data.charts[widget.id]?.filterNotNull()?.isNotEmpty() == true)) {
+                                if (producer != null && (data.charts[widget.id]?.any { it != null && it.isFinite() } == true)) {
+                                    val meta = chartMeta[widget.id]
                                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                         CommonChartSection(
                                             title = texts.getSensorLabel(widget.id), 
@@ -449,7 +461,9 @@ fun ActivityDetailScreen(
                                             unit = getUnitForWidget(widget.id, texts), 
                                             detailTimes = data.times,
                                             onMarkerShown = { selectedIndex = it },
-                                            useDataYRange = widget.id == "wysokosc"
+                                            useDataYRange = widget.id == "wysokosc",
+                                            xSpanOverride = meta?.xSpan,
+                                            pointCountOverride = meta?.pointCount
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(24.dp))
@@ -1077,6 +1091,8 @@ fun HeartRateChartSection(
     detailTimes: List<String>,
     hrZoneResult: HeartRateZoneResult?,
     useDataYRange: Boolean = false,
+    xSpanOverride: Int? = null,
+    pointCountOverride: Int? = null,
     onMarkerShown: (Int?) -> Unit
 ) {
     val texts = LocalMobileTexts.current
@@ -1087,7 +1103,9 @@ fun HeartRateChartSection(
         detailTimes = detailTimes, 
         hrZoneResult = hrZoneResult,
         onMarkerShown = onMarkerShown,
-        useDataYRange = useDataYRange
+        useDataYRange = useDataYRange,
+        xSpanOverride = xSpanOverride,
+        pointCountOverride = pointCountOverride
     )
 }
 

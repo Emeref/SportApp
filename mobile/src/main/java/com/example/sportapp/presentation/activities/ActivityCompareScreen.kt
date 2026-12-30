@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +61,7 @@ import kotlin.math.pow
 
 private val Color1 = Color(0xFF2196F3) // Niebieski
 private val Color2 = Color(0xFFFF9800) // Pomarańczowy
+private val CompareLineColors = listOf(Color1, Color2)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,11 +78,12 @@ fun ActivityCompareScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val mobileSettings by viewModel.mobileSettings.collectAsStateWithLifecycle()
+    val chartMeta by viewModel.chartMeta.collectAsStateWithLifecycle()
 
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
-    var isHrZonesExpanded by remember { mutableStateOf(false) }
-    var isMapFullScreen by remember { mutableStateOf(false) }
-    var showMapTypeDialog by remember { mutableStateOf(false) }
+    var isHrZonesExpanded by rememberSaveable { mutableStateOf(false) }
+    var isMapFullScreen by rememberSaveable { mutableStateOf(false) }
+    var showMapTypeDialog by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
     if (featureFlags.isMapsEnabled) {
@@ -160,7 +163,7 @@ fun ActivityCompareScreen(
                             Spacer(modifier = Modifier.height(16.dp))
                         }
 
-                        items(currentSettings.visibleCharts.filter { it.isEnabled }) { widget ->
+                        items(currentSettings.visibleCharts.filter { it.isEnabled }, key = { it.id }) { widget ->
                             when (widget.id) {
                                 "map" -> {
                                     if (featureFlags.isMapsEnabled) {
@@ -177,15 +180,22 @@ fun ActivityCompareScreen(
                                 }
                                 "bpm" -> {
                                     viewModel.chartProducers["bpm"]?.let { producer ->
-                                        if (s1.charts["bpm"]?.isNotEmpty() == true || s2.charts["bpm"]?.isNotEmpty() == true) {
+                                        val series1Raw = s1.charts["bpm"].orEmpty()
+                                        val series2Raw = s2.charts["bpm"].orEmpty()
+                                        if (series1Raw.any { it != null && it.isFinite() } || series2Raw.any { it != null && it.isFinite() }) {
+                                            val rawPair = remember(series1Raw, series2Raw) { listOf(series1Raw, series2Raw) }
+                                            val meta = chartMeta["bpm"]
                                             CompareChart(
                                                 title = texts.DETAIL_HEART_RATE, 
                                                 producer = producer, 
                                                 unit = texts.UNIT_BPM, 
                                                 times = if (s1.times.size >= s2.times.size) s1.times else s2.times,
+                                                compareRawSeries = rawPair,
                                                 hrZoneResult = hrZones1,
                                                 onMarkerShown = { selectedIndex = it },
-                                                useDataYRange = true
+                                                useDataYRange = true,
+                                                xSpanOverride = meta?.xSpan,
+                                                pointCountOverride = meta?.pointCount
                                             )
                                             if (hrZones1 != null && hrZones2 != null && hrZones1!!.zones.isNotEmpty() && hrZones2!!.zones.isNotEmpty()) {
                                                 CompareHeartRateZones(
@@ -201,14 +211,21 @@ fun ActivityCompareScreen(
                                 }
                                 else -> {
                                     viewModel.chartProducers[widget.id]?.let { producer ->
-                                        if (s1.charts[widget.id]?.isNotEmpty() == true || s2.charts[widget.id]?.isNotEmpty() == true) {
+                                        val series1Raw = s1.charts[widget.id].orEmpty()
+                                        val series2Raw = s2.charts[widget.id].orEmpty()
+                                        if (series1Raw.any { it != null && it.isFinite() } || series2Raw.any { it != null && it.isFinite() }) {
+                                            val rawPair = remember(series1Raw, series2Raw) { listOf(series1Raw, series2Raw) }
+                                            val meta = chartMeta[widget.id]
                                             CompareChart(
                                                 title = texts.getSensorLabel(widget.id),
                                                 producer = producer,
                                                 unit = getUnitForWidget(widget.id, texts),
                                                 times = if (s1.times.size >= s2.times.size) s1.times else s2.times,
+                                                compareRawSeries = rawPair,
                                                 onMarkerShown = { selectedIndex = it },
-                                                useDataYRange = widget.id == "wysokosc"
+                                                useDataYRange = widget.id == "wysokosc",
+                                                xSpanOverride = meta?.xSpan,
+                                                pointCountOverride = meta?.pointCount
                                             )
                                             Spacer(modifier = Modifier.height(16.dp))
                                         }
@@ -383,9 +400,12 @@ fun CompareChart(
     producer: com.patrykandpatrick.vico.core.entry.ChartEntryModelProducer, 
     unit: String, 
     times: List<String>, 
+    compareRawSeries: List<List<Float?>>? = null,
     hrZoneResult: HeartRateZoneResult? = null,
     onMarkerShown: (Int?) -> Unit,
-    useDataYRange: Boolean = false
+    useDataYRange: Boolean = false,
+    xSpanOverride: Int? = null,
+    pointCountOverride: Int? = null
 ) {
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -395,9 +415,12 @@ fun CompareChart(
             unit = unit, 
             detailTimes = times, 
             hrZoneResult = hrZoneResult, 
-            lineColors = listOf(Color1, Color2),
+            lineColors = CompareLineColors,
+            compareRawSeries = compareRawSeries,
             onMarkerShown = onMarkerShown,
-            useDataYRange = useDataYRange
+            useDataYRange = useDataYRange,
+            xSpanOverride = xSpanOverride,
+            pointCountOverride = pointCountOverride
         )
     }
 }

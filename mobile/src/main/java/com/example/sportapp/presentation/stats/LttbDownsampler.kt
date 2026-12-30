@@ -6,10 +6,11 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sqrt
 
-/** Punkt serii wykresu zachowujący oryginalny indeks X (1:1 z `detailTimes` i `data.route`). */
+/** Punkt serii wykresu zachowujący oryginalny indeks X (1:1 z `detailTimes` i `data.route`) oraz surową wartość dla tooltipu. */
 data class IndexedPoint(
     val index: Int,
-    val value: Float
+    val value: Float,
+    val rawValue: Float = value
 )
 
 /**

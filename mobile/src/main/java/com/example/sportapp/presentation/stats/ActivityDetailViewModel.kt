@@ -34,7 +34,6 @@ import com.example.sportapp.presentation.settings.MobileSettingsManager
 import com.example.sportapp.presentation.settings.MobileSettingsState
 import com.google.android.gms.maps.model.LatLng
 import com.patrykandpatrick.vico.core.entry.ChartEntryModelProducer
-import com.patrykandpatrick.vico.core.entry.entryOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -151,6 +150,9 @@ class ActivityDetailViewModel @Inject constructor(
 
     private var chartUpdateJob: Job? = null
 
+    private val _chartMeta = MutableStateFlow<Map<String, ChartSeriesMeta>>(emptyMap())
+    val chartMeta: StateFlow<Map<String, ChartSeriesMeta>> = _chartMeta.asStateFlow()
+
     val chartProducers: Map<String, ChartEntryModelProducer> = mapOf(
         "bpm" to ChartEntryModelProducer(),
         "kalorie_min" to ChartEntryModelProducer(),
@@ -246,24 +248,18 @@ class ActivityDetailViewModel @Inject constructor(
         chartUpdateJob?.cancel()
         chartUpdateJob = viewModelScope.launch(Dispatchers.Default) {
             val results = mutableMapOf<String, List<com.patrykandpatrick.vico.core.entry.ChartEntry>>()
+            val meta = mutableMapOf<String, ChartSeriesMeta>()
 
             chartProducers.forEach { (id, _) ->
                 if (id !in enabledChartIds) return@forEach
                 try {
                     val points = data.charts[id] ?: emptyList()
                     if (points.isNotEmpty()) {
-                        val base = if (points.size >= 10 && id in SMOOTHED_CHART_IDS) {
-                            points.windowed(10, 1, true) { window ->
-                                val valid = window.filterNotNull()
-                                if (valid.isEmpty()) null else valid.average().toFloat()
-                            }
-                        } else points
-
-                        val indexed = base.mapIndexedNotNull { index, value ->
-                            if (value == null || value.isNaN()) null else IndexedPoint(index, value)
+                        val built = ChartSeriesProcessor.buildSeries(id, points)
+                        if (built.entries.isNotEmpty()) {
+                            results[id] = built.entries
+                            meta[id] = built.meta
                         }
-                        val sampled = LttbDownsampler.downsample(indexed, LttbDownsampler.DEFAULT_MAX_POINTS)
-                        results[id] = sampled.map { pt -> entryOf(pt.index, pt.value) }
                     }
                 } catch (e: Exception) {
                     Log.e("ChartDebug", "Błąd mapowania (detail) dla $id", e)
@@ -271,6 +267,7 @@ class ActivityDetailViewModel @Inject constructor(
             }
 
             withContext(Dispatchers.Main) {
+                _chartMeta.value = meta
                 results.forEach { (id, entries) ->
                     chartProducers[id]?.setEntries(entries)
                 }
@@ -523,10 +520,6 @@ class ActivityDetailViewModel @Inject constructor(
     }
 
     companion object {
-        private val SMOOTHED_CHART_IDS = setOf(
-            "bpm", "kroki_min", "wysokosc", "predkosc", "predkosc_kroki", "pressure", "avg_step_length_over_time"
-        )
-
         /**
          * Wyszukuje najszybszy odcinek >= 1000 m w złożoności O(N) metodą dwóch wskaźników
          * na podstawie `LapManager.parseElapsedMillis` (bezpieczne dla sesji >= 24h).

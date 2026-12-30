@@ -15,11 +15,10 @@ import com.example.sportapp.presentation.settings.MobileSettingsManager
 import com.example.sportapp.presentation.settings.MobileSettingsState
 import com.example.sportapp.presentation.stats.ActivityDetailSettings
 import com.example.sportapp.presentation.stats.ActivityDetailSettingsManager
+import com.example.sportapp.presentation.stats.ChartSeriesMeta
+import com.example.sportapp.presentation.stats.ChartSeriesProcessor
 import com.example.sportapp.presentation.stats.HeartRateMath
-import com.example.sportapp.presentation.stats.IndexedPoint
-import com.example.sportapp.presentation.stats.LttbDownsampler
 import com.patrykandpatrick.vico.core.entry.ChartEntryModelProducer
-import com.patrykandpatrick.vico.core.entry.entryOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +70,9 @@ class ActivityCompareViewModel @Inject constructor(
 
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
+
+    private val _chartMeta = MutableStateFlow<Map<String, ChartSeriesMeta>>(emptyMap())
+    val chartMeta: StateFlow<Map<String, ChartSeriesMeta>> = _chartMeta.asStateFlow()
 
     val chartProducers: Map<String, ChartEntryModelProducer> = mapOf(
         "bpm" to ChartEntryModelProducer(),
@@ -141,6 +143,7 @@ class ActivityCompareViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.Default) {
             Log.d("ChartDebug", "updateCharts: Rozpoczęto przygotowanie serii")
             val results = mutableMapOf<String, List<List<com.patrykandpatrick.vico.core.entry.ChartEntry>>>()
+            val meta = mutableMapOf<String, ChartSeriesMeta>()
             
             chartProducers.forEach { (id, _) ->
                 try {
@@ -148,21 +151,11 @@ class ActivityCompareViewModel @Inject constructor(
                     val c2 = data2.charts[id] ?: emptyList()
                     
                     if (c1.isNotEmpty() || c2.isNotEmpty()) {
-                        fun mapPoints(points: List<Float?>): List<com.patrykandpatrick.vico.core.entry.ChartEntry> {
-                            val base = if (points.size >= 10 && id in listOf("bpm", "kroki_min", "wysokosc", "predkosc", "predkosc_kroki", "pressure")) {
-                                points.windowed(10, 1, true) { window ->
-                                    val valid = window.filterNotNull()
-                                    if (valid.isEmpty()) null else valid.average().toFloat()
-                                }
-                            } else points
-
-                            val indexed = base.mapIndexedNotNull { index, value ->
-                                if (value == null || value.isNaN()) null else IndexedPoint(index, value)
-                            }
-                            return LttbDownsampler.downsample(indexed, LttbDownsampler.DEFAULT_MAX_POINTS)
-                                .map { pt -> entryOf(pt.index, pt.value) }
+                        val built = ChartSeriesProcessor.buildCompareSeries(id, c1, c2)
+                        if (built.series1.isNotEmpty() || built.series2.isNotEmpty()) {
+                            results[id] = listOf(built.series1, built.series2)
+                            meta[id] = built.meta
                         }
-                        results[id] = listOf(mapPoints(c1), mapPoints(c2))
                     }
                 } catch (e: Exception) {
                     Log.e("ChartDebug", "Błąd mapowania dla $id", e)
@@ -170,6 +163,7 @@ class ActivityCompareViewModel @Inject constructor(
             }
 
             withContext(Dispatchers.Main) {
+                _chartMeta.value = meta
                 results.forEach { (id, seriesList) ->
                     val producer = chartProducers[id]
                     producer?.setEntries(seriesList)
