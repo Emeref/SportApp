@@ -137,6 +137,8 @@ class MobileLocalizationConsistencyTest {
             assertTrue(texts.hcSyncPreview("70", "180", "48").contains("70"))
             assertTrue(texts.defDeleteConfirm("Run").contains("Run"))
             assertTrue(texts.detailLapsCount(3).contains("3"))
+            assertTrue(texts.detailRecalcElevationSuccess(12, 15).contains("12"))
+            assertTrue(texts.detailRecalcElevationSuccess(12, 15).contains("15"))
             assertTrue(texts.vmExportGenerating("Run", 1, 3).contains("1/3"))
 
             assertTrue(

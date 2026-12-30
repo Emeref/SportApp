@@ -1,9 +1,7 @@
 package com.example.sportapp.presentation.workout
 
-import com.example.sportapp.AppConstants
 import com.example.sportapp.data.db.WorkoutPointEntity
 import kotlin.math.max
-import kotlin.math.min
 
 object WorkoutMath {
 
@@ -15,6 +13,7 @@ object WorkoutMath {
         val totalAscent: Double = 0.0,
         val totalDescent: Double = 0.0,
         val maxAltitude: Double = 0.0,
+        val minAltitude: Double? = null,
         val avgStepLength: Double = 0.0,
         val avgCadence: Double = 0.0,
         val maxCadence: Double = 0.0,
@@ -28,7 +27,9 @@ object WorkoutMath {
         durationSeconds: Long,
         totalDistanceMeters: Double,
         totalSteps: Int,
-        totalDistanceGpsMeters: Double = 0.0
+        totalDistanceGpsMeters: Double = 0.0,
+        baseType: String = "Other",
+        elevationSource: ElevationSource? = null
     ): SessionStats {
         if (points.isEmpty()) return SessionStats()
 
@@ -36,7 +37,6 @@ object WorkoutMath {
         var hrSum = 0
         var hrCount = 0
         var maxSpeed = 0.0
-        var maxAltitude = -10000.0
         var maxCadence = 0.0
         
         var totalCadenceSum = 0.0
@@ -45,11 +45,11 @@ object WorkoutMath {
         var maxPressureValue = -1.0
         var minPressureValue = 100000.0
 
-        // Elevation logic
-        var totalAscent = 0.0
-        var totalDescent = 0.0
-        var lastAltRef: Double? = null
-        val threshold = AppConstants.ELEVATION_THRESHOLD
+        val elevationStats = ElevationProcessor.processPoints(
+            points = points,
+            baseType = baseType,
+            sourceOverride = elevationSource
+        )
 
         points.forEach { point ->
             // Max & Avg HR
@@ -64,24 +64,6 @@ object WorkoutMath {
             val speedSteps = point.speedSteps ?: 0.0
             val currentMaxSpeed = max(speedGps, speedSteps)
             if (currentMaxSpeed > maxSpeed) maxSpeed = currentMaxSpeed
-            
-            // Altitude & Elevation
-            point.altitude?.let { alt ->
-                if (alt > maxAltitude) maxAltitude = alt
-                
-                if (lastAltRef == null) {
-                    lastAltRef = alt
-                } else {
-                    val diff = alt - lastAltRef!!
-                    if (diff >= threshold) {
-                        totalAscent += diff
-                        lastAltRef = alt
-                    } else if (diff <= -threshold) {
-                        totalDescent += Math.abs(diff)
-                        lastAltRef = alt
-                    }
-                }
-            }
             
             // Cadence
             point.stepsMin?.let {
@@ -146,9 +128,10 @@ object WorkoutMath {
             avgHr = avgHr,
             avgPace = avgPace,
             maxSpeed = maxSpeed,
-            totalAscent = totalAscent,
-            totalDescent = totalDescent,
-            maxAltitude = if (maxAltitude == -10000.0) 0.0 else maxAltitude,
+            totalAscent = elevationStats.totalAscent,
+            totalDescent = elevationStats.totalDescent,
+            maxAltitude = elevationStats.maxAltitude ?: 0.0,
+            minAltitude = elevationStats.minAltitude,
             avgStepLength = avgStepLength,
             avgCadence = avgCadence,
             maxCadence = maxCadence,

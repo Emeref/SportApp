@@ -687,4 +687,13 @@ object TextsMobileFR : MobileTexts {
     override val LIVE_CHARTS_STALE_SIGNAL = "Aucune nouvelle donnée de la montre"
     override val LIVE_CHARTS_GAP_HINT = "Le graphique couvre les périodes écran allumé"
     override val LIVE_CHARTS_NO_ENABLED = "Aucun graphique activé pour cette activité"
+
+    // Elevation recalculation (offline)
+    override val DETAIL_RECALC_ELEVATION = "Recalculer le dénivelé"
+    override val DETAIL_RECALC_ELEVATION_DESC = "Recalculer le dénivelé positif et négatif de cet entraînement avec le filtre d'altitude amélioré à partir des points enregistrés ? Le résumé et les tours seront mis à jour localement."
+    override val DETAIL_RECALC_ELEVATION_CONFIRM = "Recalculer"
+    override val DETAIL_RECALC_ELEVATION_NO_DATA = "Aucune donnée d'altitude à recalculer"
+    override val DETAIL_RECALC_ELEVATION_ERROR = "Impossible de recalculer le dénivelé"
+    override fun detailRecalcElevationSuccess(ascentMeters: Int, descentMeters: Int) =
+        "Dénivelé mis à jour : +$ascentMeters m / -$descentMeters m"
 }

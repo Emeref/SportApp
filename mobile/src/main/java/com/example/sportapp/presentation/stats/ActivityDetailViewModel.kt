@@ -37,6 +37,7 @@ import com.patrykandpatrick.vico.core.entry.ChartEntryModelProducer
 import com.patrykandpatrick.vico.core.entry.entryOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -48,6 +49,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -90,6 +92,12 @@ class ActivityDetailViewModel @Inject constructor(
 
     private val _isExporting = MutableStateFlow(false)
     val isExporting = _isExporting.asStateFlow()
+
+    private val _isRecalculatingElevation = MutableStateFlow(false)
+    val isRecalculatingElevation = _isRecalculatingElevation.asStateFlow()
+
+    private val _recalculationMessage = MutableStateFlow<String?>(null)
+    val recalculationMessage = _recalculationMessage.asStateFlow()
 
     private val _exportResult = MutableStateFlow<ExportResult?>(null)
     val exportResult = _exportResult.asStateFlow()
@@ -520,6 +528,37 @@ class ActivityDetailViewModel @Inject constructor(
 
     fun clearError() {
         _error.value = null
+    }
+
+    fun recalculateElevation() {
+        if (activityId == -1L || !_isRecalculatingElevation.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            var texts = mobileSettings.value.language.texts
+            try {
+                texts = mobileSettingsManager.settingsFlow.first().language.texts
+                val result = repository.recalculateWorkoutElevation(activityId)
+                if (result != null) {
+                    _selectedLap.value = null
+                    _recalculationMessage.value = texts.detailRecalcElevationSuccess(
+                        ascentMeters = result.newAscent.roundToInt(),
+                        descentMeters = result.newDescent.roundToInt()
+                    )
+                } else {
+                    _recalculationMessage.value = texts.DETAIL_RECALC_ELEVATION_NO_DATA
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ActivityDetail", "Failed to recalculate elevation for workout $activityId", e)
+                _recalculationMessage.value = texts.DETAIL_RECALC_ELEVATION_ERROR
+            } finally {
+                _isRecalculatingElevation.value = false
+            }
+        }
+    }
+
+    fun clearRecalculationMessage() {
+        _recalculationMessage.value = null
     }
 
     companion object {

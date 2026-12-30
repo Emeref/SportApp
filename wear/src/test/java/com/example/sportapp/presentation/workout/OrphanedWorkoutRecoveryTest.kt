@@ -144,7 +144,16 @@ class OrphanedWorkoutRecoveryTest {
         assertEquals(18.0, updated.avgSpeedGps ?: 0.0, 0.01)
         assertEquals(149, updated.maxBpm)
         assertEquals(139.0, updated.avgBpm ?: 0.0, 1.0)
-        assertEquals(24.0, updated.totalAscent ?: 0.0, 0.01)
+        val expectedAscent = WorkoutMath.calculateSessionStats(
+            points = points,
+            durationSeconds = 120L,
+            totalDistanceMeters = 600.0,
+            totalSteps = 360,
+            totalDistanceGpsMeters = 600.0,
+            baseType = updated.baseType
+        ).totalAscent
+        assertEquals(expectedAscent, updated.totalAscent ?: 0.0, 0.01)
+        assertTrue("Expected filtered ascent ~21-24m, got ${updated.totalAscent}", (updated.totalAscent ?: 0.0) in 20.0..24.0)
         assertEquals(24.0, updated.totalCalories ?: 0.0, 0.01)
         assertFalse(fakeSessionStorage.readSession().hasActiveWorkout)
         coVerify(exactly = 1) { dataLayerManager.syncAll() }

@@ -651,4 +651,13 @@ object TextsMobileDE : MobileTexts {
     override val LIVE_CHARTS_STALE_SIGNAL = "Keine neuen Daten von der Uhr"
     override val LIVE_CHARTS_GAP_HINT = "Das Diagramm zeigt Zeiträume mit aktivem Bildschirm"
     override val LIVE_CHARTS_NO_ENABLED = "Keine Diagramme für diese Aktivität aktiviert"
+
+    // Elevation recalculation (offline)
+    override val DETAIL_RECALC_ELEVATION = "Höhenmeter neu berechnen"
+    override val DETAIL_RECALC_ELEVATION_DESC = "Auf- und Abstieg für dieses Training mit dem verbesserten Höhenfilter aus den gespeicherten Punkten neu berechnen? Zusammenfassung und Runden werden lokal aktualisiert."
+    override val DETAIL_RECALC_ELEVATION_CONFIRM = "Berechnen"
+    override val DETAIL_RECALC_ELEVATION_NO_DATA = "Keine Höhendaten zum Neuberechnen"
+    override val DETAIL_RECALC_ELEVATION_ERROR = "Höhenmeter konnten nicht neu berechnet werden"
+    override fun detailRecalcElevationSuccess(ascentMeters: Int, descentMeters: Int) =
+        "Höhenmeter aktualisiert: +$ascentMeters m / -$descentMeters m"
 }

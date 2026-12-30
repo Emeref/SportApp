@@ -44,8 +44,10 @@ class GpxImporter @Inject constructor() {
 
         val workoutPoints = mutableListOf<WorkoutPointEntity>()
         var totalDistance = 0.0
-        var totalAscent = 0.0
-        var totalDescent = 0.0
+        val elevationProcessor = ElevationProcessor(
+            source = ElevationSource.GPS,
+            baseType = definition.baseType
+        )
         
         var hasHr = false
         var hasEle = false
@@ -53,25 +55,49 @@ class GpxImporter @Inject constructor() {
         val baseMet = resolveBaseMet(definition.baseType)
         val safeWeightKg = if (healthData.weight > 0.0) healthData.weight else 75.0
         var runningCalories = 0.0
+        var lastElevationTimestampMs: Long? = null
 
         for (i in rawPoints.indices) {
             val p = rawPoints[i]
             var speedGpsVal = 0.0
             var dtSeconds = 0.0
+            var segmentDistance = 0.0
             if (i > 0) {
                 val prev = rawPoints[i - 1]
-                val dist = calculateDistance(prev.lat, prev.lon, p.lat, p.lon)
-                totalDistance += dist
-
-                val eleDiff = (p.ele ?: 0.0) - (prev.ele ?: 0.0)
-                if (eleDiff > 0) totalAscent += eleDiff else totalDescent += Math.abs(eleDiff)
+                segmentDistance = calculateDistance(prev.lat, prev.lon, p.lat, p.lon)
+                totalDistance += segmentDistance
 
                 val timeDiff = (p.timestamp - prev.timestamp) / 1000.0
                 if (timeDiff > 0) {
                     dtSeconds = timeDiff
-                    speedGpsVal = (dist / timeDiff) * 3.6
+                    speedGpsVal = (segmentDistance / timeDiff) * 3.6
                 }
             }
+
+            if (p.ele != null) {
+                val eleDtSeconds = lastElevationTimestampMs?.let { prevTs ->
+                    val diff = (p.timestamp - prevTs) / 1000.0
+                    if (diff > 0.0) diff else 1.0
+                } ?: 1.0
+                lastElevationTimestampMs = p.timestamp
+                val isMoving = if (i == 0) {
+                    true
+                } else {
+                    ElevationProcessor.inferMoving(
+                        speedGpsKmh = if (dtSeconds > 0.0) speedGpsVal else null,
+                        speedStepsKmh = null,
+                        stepsPerMin = p.cadence?.toDouble(),
+                        deltaDistanceMeters = segmentDistance
+                    )
+                }
+                elevationProcessor.addSample(
+                    altitudeMeters = p.ele,
+                    dtSeconds = eleDtSeconds,
+                    isMoving = isMoving
+                )
+            }
+            val currentAscent = elevationProcessor.totalAscent
+            val currentDescent = elevationProcessor.totalDescent
 
             if (p.hr != null) hasHr = true
             if (p.ele != null) hasEle = true
@@ -106,8 +132,8 @@ class GpxImporter @Inject constructor() {
                 speedSteps = null,
                 altitude = p.ele,
                 horizontalAccuracy = null,
-                totalAscent = totalAscent,
-                totalDescent = totalDescent,
+                totalAscent = currentAscent,
+                totalDescent = currentDescent,
                 calorieMin = calMinNow,
                 calorieSum = runningCalories,
                 pressure = null
@@ -124,6 +150,7 @@ class GpxImporter @Inject constructor() {
 
         val workout = WorkoutEntity(
             activityName = definition.name,
+            baseType = definition.baseType,
             startTime = startTime,
             durationSeconds = durationSeconds,
             durationFormatted = formatDuration(durationSeconds),
@@ -131,8 +158,8 @@ class GpxImporter @Inject constructor() {
             totalCalories = calories,
             avgBpm = avgBpm,
             maxBpm = maxBpm,
-            totalAscent = totalAscent,
-            totalDescent = totalDescent,
+            totalAscent = elevationProcessor.totalAscent,
+            totalDescent = elevationProcessor.totalDescent,
             avgSpeedGps = if (durationSeconds > 0) (totalDistance / durationSeconds) * 3.6 else 0.0,
             maxSpeed = workoutPoints.mapNotNull { it.speedGps }.maxOrNull(),
             maxAltitude = workoutPoints.mapNotNull { it.altitude }.maxOrNull(),

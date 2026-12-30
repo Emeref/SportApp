@@ -5,10 +5,20 @@ package com.example.sportapp
  */
 object AppConstants {
     /**
-     * Próg wysokości (w metrach) dla obliczeń przewyższeń (totalAscent/totalDescent).
-     * Zmiana wysokości mniejsza niż ten próg jest traktowana jako szum i ignorowana.
+     * Próg histerezy wysokości (w metrach) dla obliczeń przewyższeń z barometru (totalAscent/totalDescent).
+     * Zmiana wygładzonej wysokości mniejsza niż ten próg jest traktowana jako szum i ignorowana.
      */
-    const val ELEVATION_THRESHOLD = 1.0
+    const val ELEVATION_THRESHOLD_BAROMETER = 3.0
+
+    /**
+     * Próg histerezy wysokości (w metrach) dla obliczeń przewyższeń wyłącznie z GPS (brak barometru).
+     */
+    const val ELEVATION_THRESHOLD_GPS = 5.0
+
+    /**
+     * Domyślny próg wysokości (alias na próg barometryczny dla wstecznej kompatybilności).
+     */
+    const val ELEVATION_THRESHOLD = ELEVATION_THRESHOLD_BAROMETER
 
     /**
      * Promień (w kilometrach) używany do sprawdzania, czy trasy są blisko siebie

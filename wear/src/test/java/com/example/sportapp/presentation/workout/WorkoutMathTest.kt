@@ -51,26 +51,52 @@ class WorkoutMathTest {
     }
 
     @Test
-    fun `calculateSessionStats calculates elevation correctly based on threshold`() {
-        // AppConstants.ELEVATION_THRESHOLD to 0.5
-        val points = listOf(
-            createPoint(altitude = 100.0),
-            createPoint(altitude = 101.0), // diff 1.0 > 0.5 (ascent +1.0)
-            createPoint(altitude = 100.0), // diff -1.0 < -0.5 (descent +1.0)
-            createPoint(altitude = 99.0)   // diff -1.0 < -0.5 (descent +1.0)
+    fun `calculateSessionStats filters sub-threshold elevation noise and counts real climb and descent`() {
+        val noisyFlatPoints = listOf(100.0, 101.5, 99.5, 101.2, 99.8, 101.0).mapIndexed { idx, alt ->
+            createPoint(altitude = alt, distanceGps = idx * 5).copy(
+                time = "00:00:0$idx",
+                speedGps = 10.0,
+                pressure = 1013.2
+            )
+        }
+        val flatStats = WorkoutMath.calculateSessionStats(
+            points = noisyFlatPoints,
+            durationSeconds = 6,
+            totalDistanceMeters = 30.0,
+            totalSteps = 10,
+            totalDistanceGpsMeters = 30.0
         )
-        
-        val stats = WorkoutMath.calculateSessionStats(
-            points = points,
-            durationSeconds = 60,
-            totalDistanceMeters = 1000.0,
-            totalSteps = 1000,
-            totalDistanceGpsMeters = 1000.0
+        assertEquals(0.0, flatStats.totalAscent, 0.01)
+        assertEquals(0.0, flatStats.totalDescent, 0.01)
+        assertEquals(101.5, flatStats.maxAltitude, 0.01)
+        assertEquals(99.5, flatStats.minAltitude ?: 0.0, 0.01)
+
+        // Prawdziwe podejście +12 m i zejście -9 m
+        val hillAltitudes = buildList {
+            repeat(5) { add(100.0) }
+            for (i in 1..24) add(100.0 + i * 0.5) // 100 -> 112
+            repeat(10) { add(112.0) }
+            for (i in 1..18) add(112.0 - i * 0.5) // 112 -> 103
+            repeat(10) { add(103.0) }
+        }
+        val hillPoints = hillAltitudes.mapIndexed { idx, alt ->
+            createPoint(altitude = alt, distanceGps = idx * 3).copy(
+                time = String.format(java.util.Locale.US, "00:%02d:%02d", idx / 60, idx % 60),
+                speedGps = 10.8,
+                pressure = 1013.2 - (alt - 100.0) * 0.12
+            )
+        }
+        val hillStats = WorkoutMath.calculateSessionStats(
+            points = hillPoints,
+            durationSeconds = hillPoints.size.toLong(),
+            totalDistanceMeters = hillPoints.size * 3.0,
+            totalSteps = 100,
+            totalDistanceGpsMeters = hillPoints.size * 3.0
         )
-        
-        assertEquals(1.0, stats.totalAscent, 0.1)
-        assertEquals(2.0, stats.totalDescent, 0.1)
-        assertEquals(101.0, stats.maxAltitude, 0.1)
+        assertEquals(12.0, hillStats.totalAscent, 2.5)
+        assertEquals(9.0, hillStats.totalDescent, 2.5)
+        assertEquals(112.0, hillStats.maxAltitude, 0.01)
+        assertEquals(100.0, hillStats.minAltitude ?: 0.0, 0.01)
     }
 
     @Test

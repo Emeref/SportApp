@@ -651,4 +651,13 @@ object TextsMobileIT : MobileTexts {
     override val LIVE_CHARTS_STALE_SIGNAL = "Nessun nuovo dato dall'orologio"
     override val LIVE_CHARTS_GAP_HINT = "Il grafico copre i periodi a schermo attivo"
     override val LIVE_CHARTS_NO_ENABLED = "Nessun grafico abilitato per questa attività"
+
+    // Elevation recalculation (offline)
+    override val DETAIL_RECALC_ELEVATION = "Ricalcola dislivello"
+    override val DETAIL_RECALC_ELEVATION_DESC = "Ricalcolare dislivello positivo e negativo di questo allenamento con il filtro altitudine migliorato dai punti salvati? Riepilogo e giri verranno aggiornati localmente."
+    override val DETAIL_RECALC_ELEVATION_CONFIRM = "Ricalcola"
+    override val DETAIL_RECALC_ELEVATION_NO_DATA = "Nessun dato di altitudine da ricalcolare"
+    override val DETAIL_RECALC_ELEVATION_ERROR = "Impossibile ricalcolare il dislivello"
+    override fun detailRecalcElevationSuccess(ascentMeters: Int, descentMeters: Int) =
+        "Dislivello aggiornato: +$ascentMeters m / -$descentMeters m"
 }

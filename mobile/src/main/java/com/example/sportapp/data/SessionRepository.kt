@@ -1,6 +1,5 @@
 package com.example.sportapp.data
 
-import com.example.sportapp.AppConstants
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutEntity
 import com.example.sportapp.data.db.WorkoutPointEntity
@@ -45,11 +44,7 @@ class SessionRepository @Inject constructor(
         var totalDistanceGps = 0.0
         var totalDistanceSteps = 0.0
         var maxSteps = 0
-        var totalAscent = 0.0
-        var totalDescent = 0.0
-        var maxAlt = -10000.0
-        var lastAltRef: Double? = null
-        val threshold = AppConstants.ELEVATION_THRESHOLD
+        val elevationStats = ElevationProcessor.processPoints(points, baseType = workout.baseType)
 
         points.forEach { point ->
             times.add(point.time)
@@ -98,22 +93,7 @@ class SessionRepository @Inject constructor(
             
             point.steps?.let { if (it > maxSteps) maxSteps = it }
 
-            point.altitude?.let { alt ->
-                altitudes.add(alt.toFloat())
-                if (alt > maxAlt) maxAlt = alt
-                if (lastAltRef == null) {
-                    lastAltRef = alt
-                } else {
-                    val diff = alt - lastAltRef!!
-                    if (diff >= threshold) { 
-                        totalAscent += diff
-                        lastAltRef = alt 
-                    } else if (diff <= -threshold) { 
-                        totalDescent += Math.abs(diff)
-                        lastAltRef = alt 
-                    }
-                }
-            } ?: altitudes.add(null)
+            altitudes.add(point.altitude?.toFloat())
             
             ascents.add(point.totalAscent?.toFloat())
             descents.add(point.totalDescent?.toFloat())
@@ -228,9 +208,9 @@ class SessionRepository @Inject constructor(
             totalDistanceSteps = finalTotalDistanceSteps,
             totalSteps = finalTotalSteps,
             avgPace = if (finalTotalDistanceGps >= 500.0) (workout.avgPace ?: calculatedPace) else 0.0,
-            totalAscent = workout.totalAscent ?: totalAscent,
-            totalDescent = workout.totalDescent ?: totalDescent,
-            maxAltitude = workout.maxAltitude ?: (if (maxAlt == -10000.0) 0.0 else maxAlt),
+            totalAscent = workout.totalAscent ?: elevationStats.totalAscent,
+            totalDescent = workout.totalDescent ?: elevationStats.totalDescent,
+            maxAltitude = workout.maxAltitude ?: (elevationStats.maxAltitude ?: 0.0),
             avgStepLength = workout.avgStepLength ?: (if (finalTotalSteps > 0) officialDistanceMeters / finalTotalSteps else 0.0),
             avgCadence = workout.avgCadence ?: 0.0,
             maxCadence = workout.maxCadence ?: 0.0,

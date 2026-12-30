@@ -655,4 +655,13 @@ object TextsMobilePL : MobileTexts {
     override val LIVE_CHARTS_STALE_SIGNAL = "Brak nowych danych z zegarka"
     override val LIVE_CHARTS_GAP_HINT = "Wykres obejmuje okresy z aktywnym ekranem telefonu"
     override val LIVE_CHARTS_NO_ENABLED = "Brak włączonych wykresów dla tej aktywności"
+
+    // Elevation recalculation (offline)
+    override val DETAIL_RECALC_ELEVATION = "Przelicz przewyższenia"
+    override val DETAIL_RECALC_ELEVATION_DESC = "Przeliczyć sumę podejść i zejść dla tego treningu nowym filtrem wysokości na podstawie zapisanych punktów? Podsumowanie oraz odcinki zostaną zaktualizowane lokalnie."
+    override val DETAIL_RECALC_ELEVATION_CONFIRM = "Przelicz"
+    override val DETAIL_RECALC_ELEVATION_NO_DATA = "Brak danych wysokości do przeliczenia"
+    override val DETAIL_RECALC_ELEVATION_ERROR = "Nie udało się przeliczyć przewyższeń"
+    override fun detailRecalcElevationSuccess(ascentMeters: Int, descentMeters: Int) =
+        "Zaktualizowano przewyższenia: +$ascentMeters m / -$descentMeters m"
 }
