@@ -207,6 +207,21 @@ interface WorkoutDao {
         updateLapsForWorkout(workout.id, updatedLaps)
     }
 
+    @Transaction
+    suspend fun updateWorkoutElevationWithPointsAndLaps(
+        workout: WorkoutEntity,
+        updatedPoints: List<WorkoutPointEntity>,
+        updatedLaps: List<WorkoutLap>?
+    ) {
+        if (updatedPoints.isNotEmpty()) {
+            insertPoints(updatedPoints)
+        }
+        updateWorkout(workout)
+        if (updatedLaps != null) {
+            updateLapsForWorkout(workout.id, updatedLaps)
+        }
+    }
+
     @Query("""
         SELECT
             COUNT(*) AS count,

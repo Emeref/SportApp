@@ -1,6 +1,5 @@
 package com.example.sportapp.presentation.workout
 
-import com.example.sportapp.AppConstants
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutPointEntity
 import com.example.sportapp.data.model.SensorConfig
@@ -16,14 +15,25 @@ class WorkoutLogger(
     private val workoutDao: WorkoutDao,
     private val workoutId: Long,
     private val healthData: HealthData,
-    private val sensorConfigs: List<SensorConfig>
+    private val sensorConfigs: List<SensorConfig>,
+    baseType: String = "Other",
+    elevationSource: ElevationSource = ElevationSource.BAROMETER
 ) {
-    // Logika przewyższeń
-    private var lastAscentRef: Double? = null
-    private var lastDescentRef: Double? = null
-    private var totalAscent: Double = 0.0
-    private var totalDescent: Double = 0.0
-    private val ELEVATION_THRESHOLD = AppConstants.ELEVATION_THRESHOLD
+    // Logika przewyższeń (filtracja medianowa + EMA + clamp pionowy + histereza + bramkowanie postoju)
+    private val elevationLock = Any()
+    private val elevationProcessor = ElevationProcessor(
+        source = elevationSource,
+        baseType = baseType
+    )
+    private var lastLoggedDurationSeconds: Long? = null
+    private var lastAltitudeDurationSeconds: Long? = null
+    private var lastLoggedDistanceMeters: Double? = null
+
+    val currentTotalAscent: Double
+        get() = synchronized(elevationLock) { Math.round(elevationProcessor.totalAscent * 100.0) / 100.0 }
+
+    val currentTotalDescent: Double
+        get() = synchronized(elevationLock) { Math.round(elevationProcessor.totalDescent * 100.0) / 100.0 }
 
     private val heartRates = mutableListOf<Float>()
     private var maxCalorieMin: Double = 0.0
@@ -96,22 +106,64 @@ class WorkoutLogger(
             maxCalorieMin = max(maxCalorieMin, calorieMin)
         }
 
-        // Logika przewyższeń
-        if (wysokosc != null) {
-            if (lastAscentRef == null) lastAscentRef = wysokosc
-            if (lastDescentRef == null) lastDescentRef = wysokosc
+        // Logika przewyższeń przez deterministyczny ElevationProcessor (zabezpieczona przed wyścigiem z resumeWorkout)
+        val tracksGps = isRecording(WorkoutSensor.DISTANCE_GPS) ||
+            isRecording(WorkoutSensor.SPEED_GPS) ||
+            isRecording(WorkoutSensor.MAP)
+        val tracksSteps = isRecording(WorkoutSensor.STEPS) ||
+            isRecording(WorkoutSensor.STEPS_PER_MINUTE) ||
+            isRecording(WorkoutSensor.DISTANCE_STEPS) ||
+            isRecording(WorkoutSensor.SPEED_STEPS)
 
-            if (wysokosc - lastAscentRef!! >= ELEVATION_THRESHOLD) {
-                totalAscent += wysokosc - lastAscentRef!!
-                lastAscentRef = wysokosc
-                lastDescentRef = wysokosc
+        val effectiveSpeedGps = if (tracksGps) predkoscGps?.toDouble() else null
+        val effectiveSpeedSteps = if (tracksSteps) predkoscKroki else null
+        val effectiveStepsMin = if (tracksSteps) stepsMin else null
+        val currentDistanceMeters = when {
+            tracksGps && gpsDystans != null -> gpsDystans.toDouble()
+            tracksSteps && odlKrokiRounded != null -> odlKrokiRounded.toDouble()
+            else -> null
+        }
+
+        val (totalAscent, totalDescent) = synchronized(elevationLock) {
+            val prevDuration = lastLoggedDurationSeconds
+            lastLoggedDurationSeconds = durationSeconds
+
+            val prevDist = lastLoggedDistanceMeters
+            val deltaDistanceMeters = if (currentDistanceMeters != null && prevDist != null) {
+                (currentDistanceMeters - prevDist).coerceAtLeast(0.0)
+            } else {
+                null
+            }
+            if (currentDistanceMeters != null) {
+                lastLoggedDistanceMeters = currentDistanceMeters
             }
 
-            if (lastDescentRef!! - wysokosc >= ELEVATION_THRESHOLD) {
-                totalDescent += lastDescentRef!! - wysokosc
-                lastDescentRef = wysokosc
-                lastAscentRef = wysokosc
+            val isMoving = if (prevDuration == null) {
+                true
+            } else {
+                ElevationProcessor.inferMoving(
+                    speedGpsKmh = effectiveSpeedGps,
+                    speedStepsKmh = effectiveSpeedSteps,
+                    stepsPerMin = effectiveStepsMin,
+                    deltaDistanceMeters = deltaDistanceMeters
+                )
             }
+
+            if (wysokosc != null) {
+                val prevAltDuration = lastAltitudeDurationSeconds
+                val dtSeconds = if (prevAltDuration != null && durationSeconds > prevAltDuration) {
+                    (durationSeconds - prevAltDuration).toDouble()
+                } else {
+                    1.0
+                }
+                lastAltitudeDurationSeconds = durationSeconds
+                elevationProcessor.addSample(
+                    altitudeMeters = wysokosc,
+                    dtSeconds = dtSeconds,
+                    isMoving = isMoving
+                )
+            }
+            elevationProcessor.totalAscent to elevationProcessor.totalDescent
         }
 
         val point = WorkoutPointEntity(
@@ -157,12 +209,20 @@ class WorkoutLogger(
 
     suspend fun getFinalStats(): Map<String, Any?> {
         return mapOf(
-            "totalAscent" to totalAscent,
-            "totalDescent" to totalDescent,
+            "totalAscent" to currentTotalAscent,
+            "totalDescent" to currentTotalDescent,
             "avgBpm" to if (heartRates.isNotEmpty()) heartRates.average() else null,
             "maxCalorieMin" to maxCalorieMin,
             "maxBpm" to if (heartRates.isNotEmpty()) heartRates.maxOrNull()?.toInt() else null
         )
+    }
+
+    fun onPauseOrResumeBoundary() {
+        synchronized(elevationLock) {
+            elevationProcessor.onPauseOrResumeBoundary()
+            lastLoggedDistanceMeters = null
+            lastAltitudeDurationSeconds = null
+        }
     }
 
     fun seedFromExistingPoints(points: List<WorkoutPointEntity>) {
@@ -173,12 +233,17 @@ class WorkoutLogger(
         }
         val lastWithAscent = points.lastOrNull { it.totalAscent != null }?.totalAscent
         val lastWithDescent = points.lastOrNull { it.totalDescent != null }?.totalDescent
-        val lastAltitude = points.lastOrNull { it.altitude != null }?.altitude
-        if (lastWithAscent != null) totalAscent = lastWithAscent
-        if (lastWithDescent != null) totalDescent = lastWithDescent
-        if (lastAltitude != null) {
-            lastAscentRef = lastAltitude
-            lastDescentRef = lastAltitude
+        val lastAltitudePt = points.lastOrNull { it.altitude != null }
+        val lastPt = points.last()
+        synchronized(elevationLock) {
+            elevationProcessor.seedFromRecovered(
+                accumulatedAscent = lastWithAscent ?: 0.0,
+                accumulatedDescent = lastWithDescent ?: 0.0,
+                lastAltitude = lastAltitudePt?.altitude
+            )
+            lastLoggedDurationSeconds = OrphanedWorkoutRecoveryManager.parseElapsedSeconds(lastPt.time)
+            lastAltitudeDurationSeconds = lastAltitudePt?.let { OrphanedWorkoutRecoveryManager.parseElapsedSeconds(it.time) }
+            lastLoggedDistanceMeters = lastPt.distanceGps?.toDouble() ?: lastPt.distanceSteps?.toDouble()
         }
     }
 }

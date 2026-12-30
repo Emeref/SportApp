@@ -242,7 +242,8 @@ class OrphanedWorkoutRecoveryManager(
             durationSeconds = durationSeconds,
             totalDistanceMeters = officialDistanceMeters,
             totalSteps = totalSteps,
-            totalDistanceGpsMeters = distanceGpsMeters
+            totalDistanceGpsMeters = distanceGpsMeters,
+            baseType = workout.baseType
         )
 
         val avgSpeedSteps = if (durationHours > 0) (distanceStepsMeters / 1000.0) / durationHours else 0.0

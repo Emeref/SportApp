@@ -10,7 +10,7 @@
 ## 1. Kolejność realizacji
 
 1. [x] Aktualizacja zasady czyszczenia lokalnego `/releases/` w [agents.md](file:///c:/Users/konra/AndroidStudioProjects/SportApp/agents.md#L58-L59) (niniejszy PR `docs/roadmap-elevation-phone-workout`).
-2. [ ] **Etap 1 — Zadanie #2:** Naprawa zawyżonych przewyższeń (branch `fix/elevation-accuracy`) + PR z zielonym CI + automatyczne wydanie kolejnej wersji SemVer.
+2. [x] **Etap 1 — Zadanie #2:** Naprawa zawyżonych przewyższeń (branch `fix/elevation-accuracy`) + PR z zielonym CI + automatyczne wydanie kolejnej wersji SemVer.
 3. [ ] **Etap 2 — Zadanie #3:** Start i rejestracja aktywności z samej komórki + synchronizacja podsumowań `:mobile -> :wear` (branch `feat/phone-only-workout`) + PR z zielonym CI + automatyczne wydanie kolejnej wersji SemVer.
 4. [ ] **Checkpoint za 4 tygodnie od wdrożenia Etapu 1** (~`2027-01-27`): empiryczna weryfikacja nowych realnych treningów pod kątem poprawności naliczania przewyższeń (decyzja: utrzymanie algorytmu vs kalibracja/przebudowa).
 5. [ ] **Etap przyszły — Zadanie #1:** Przygotowanie produkcyjne pod Google Play i Google Maps (osobny etap przed ewentualną publikacją w Sklepie Play).
@@ -72,18 +72,18 @@
 4. **4 niespójne implementacje i brak bramkowania postoju:** logika jest powielona w [WorkoutLogger.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/wear/src/main/java/com/example/sportapp/presentation/workout/WorkoutLogger.kt#L99-L115), [WorkoutMath.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/wear/src/main/java/com/example/sportapp/presentation/workout/WorkoutMath.kt#L68-L84), [SessionRepository.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/main/java/com/example/sportapp/data/SessionRepository.kt#L101-L116) oraz [GpxImporter.kt](file:///c:/Users/konra/AndroidStudioProjects/SportApp/mobile/src/main/java/com/example/sportapp/data/GpxImporter.kt#L66-L67) (bez jakiegokolwiek progu). Podczas postoju na wietrze bez pauzy nadal naliczają się przewyższenia.
 
 ### Atomowe kroki wdrożenia
-- [ ] **Krok 2.1 — Deterministyczny `ElevationProcessor` (`:wear` i `:mobile`):**
-  - Pipeline: filtr medianowy (okno 5 próbek) -> EMA (`α = 0.20`) -> limit prędkości pionowej (`<= 2.5 m/s`) -> histereza (`3.0 m` dla barometru, `5.0 m` dla samego GPS) + bramkowanie postoju (nie akumuluj przy `speed < 0.5 km/h` i braku kroków, z wyłączeniem sportów pionowych `StairClimbing`, `RockClimbing`, `Bouldering`).
-- [ ] **Krok 2.2 — Przebudowa `AltitudeManager` (`:wear` + odpowiednik w `:mobile`):**
-  - Kalibracja offsetu barometru dopiero po stabilnym fixie GPS (`verticalAccuracyMeters <= 15 m`, preferencja `Location.getMslAltitudeMeters()` na API 34+, uśrednienie 3–5 próbek), powolna kompensacja dryftu pogodowego przy `verticalAccuracyMeters <= 10 m` oraz automatyczny fallback na przefiltrowaną wysokość GPS przy braku barometru.
-- [ ] **Krok 2.3 — Ujednolicone podpięcie we wszystkich punktach obliczeń:**
-  - `:wear`: `WorkoutService`, `WorkoutLogger`, `WorkoutMath`, `AppConstants` (`ELEVATION_THRESHOLD_BARO = 3.0`, `ELEVATION_THRESHOLD_GPS = 5.0`).
+- [x] **Krok 2.1 — Deterministyczny `ElevationProcessor` (`:wear` i `:mobile`):**
+  - Pipeline: filtr medianowy (okno 5 próbek) -> warmup 3 próbek -> limit prędkości pionowej (`<= 2.5 m/s`, `<= 5.0 m/s` dla `Skiing`/`Snowboarding`, zakotwiczony na poprzedniej medianie) -> EMA zależna od `dt` (`τ = 4.4814 s`, `α = 0.20` przy 1 Hz) -> kierunkowa histereza (`FLAT`/`ASCENDING`/`DESCENDING`, `3.0 m` barometr / `5.0 m` GPS) + bramkowanie postoju z 10 s re-anchorem dryftu pogodowego (wyłączone dla `StairClimbing`, `StairClimbingMachine`, `RockClimbing`, `Bouldering`).
+- [x] **Krok 2.2 — Przebudowa `AltitudeManager` (`:wear` + odpowiednik w `:mobile`):**
+  - Kalibracja offsetu barometru dopiero po 3 stabilnych fixach GPS (`verticalAccuracyMeters <= 15 m`, preferencja `Location.mslAltitudeMeters` na API 34+, spójność datum MSL vs WGS84 bez mieszania geoidy, fallback 5 fixów w kanionie miejskim z zachowaniem wcześniejszych precyzyjnych próbek), powolna kompensacja dryftu pogodowego (`<= 0.02 m`/fix przy `verticalAccuracyMeters <= 10 m`), podsekundowa mediana(5) ciśnienia z czyszczeniem przy pauzie oraz automatyczny fallback na wysokość GPS (`<= 35 m`) przy braku barometru.
+- [x] **Krok 2.3 — Ujednolicone podpięcie we wszystkich punktach obliczeń:**
+  - `:wear`: `WorkoutService`, `WorkoutLogger`, `WorkoutMath`, `OrphanedWorkoutRecoveryManager`, `AppConstants` (`ELEVATION_THRESHOLD_BAROMETER = 3.0`, `ELEVATION_THRESHOLD_GPS = 5.0`).
   - `:mobile`: `SessionRepository`, `GpxImporter`, `WorkoutRepository.trimWorkout`, `AppConstants`.
-- [ ] **Krok 2.4 — Lokalne przeliczenie zapisanego treningu (100% offline, bez zewnętrznego DEM):**
-  - Opcja na ekranie szczegółów treningu (`ActivityDetailScreen`) pozwalająca przeliczyć historyczną sesję nowym algorytmem + tłumaczenia w 7 językach `MobileTexts`.
-- [ ] **Krok 2.5 — Testy, PR, CI i wydanie:**
-  - Nowe testy `ElevationProcessorTest`, `AltitudeManagerTest` oraz regresja `GpxImporterTest`, `WorkoutMathTest`, `WorkoutTrimAndLapIntegrityTest` (profile odwzorowujące szum wiatru `ID=501`/`ID=481`, płaski postój, pętlę górską i brak barometru).
-  - PR z zielonym CI (`test` + `📊 Raport Jakości Kodu (Testy)`), merge do `master` i automatyczne wydanie kolejnej wersji SemVer (+ upload na Drive i czyszczenie `/releases/`).
+- [x] **Krok 2.4 — Lokalne przeliczenie zapisanego treningu (100% offline, bez zewnętrznego DEM):**
+  - Opcja `Przelicz przewyższenia` (`Icons.Default.Terrain` + dialog potwierdzenia + atomowa transakcja Room aktualizująca `workouts`, `workout_points` oraz `workout_laps` — zarówno auto-lapy, jak i odcinki ręczne) na ekranie szczegółów treningu (`ActivityDetailScreen` / `ActivityDetailViewModel`) + tłumaczenia w 7 językach `MobileTexts`.
+- [x] **Krok 2.5 — Testy, PR, CI i wydanie:**
+  - Nowe testy `ElevationProcessorTest`, `AltitudeManagerTest`, `ElevationAndRecalculationTest` i `ActivityDetailViewModelTest` oraz regresja `GpxImporterTest`, `WorkoutMathTest`, `OrphanedWorkoutRecoveryTest`, `WorkoutTrimAndLapIntegrityTest` i `MobileLocalizationConsistencyTest`.
+  - Przegląd niezależnego `diff-reviewer`, PR z zielonym CI (`test` + `📊 Raport Jakości Kodu (Testy)`), merge do `master` i automatyczne wydanie SemVer (+ upload na Drive i czyszczenie `/releases/`).
 - [ ] **Krok 2.6 — Przegląd po 4 tygodniach od wdrożenia (~`2027-01-27`):**
   - Empiryczna analiza nowych treningów GPS z Pixel Watch 4 / Pixel 10: weryfikacja, czy przewyższenia zgadzają się z rzeczywistością, i decyzja o utrzymaniu, dostrojeniu progów lub przebudowie algorytmu.
 

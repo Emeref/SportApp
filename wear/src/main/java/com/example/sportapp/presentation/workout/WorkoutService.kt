@@ -125,6 +125,7 @@ class WorkoutService : Service(), SensorEventListener {
     private var gpsMode: WatchGpsMode = WatchGpsMode.OFF
     private var gpsPauseShutdownJob: Job? = null
     private var gpsAltitudeCalibrated = false
+    private var hasHardwareBarometer = true
 
     private val batteryReceiver = object : BroadcastReceiver() {
         private var lastTriggeredLevel = -1
@@ -424,8 +425,17 @@ class WorkoutService : Service(), SensorEventListener {
             pointsList.addAll(existingPoints.takeLast(200))
         }
 
-        altitudeManager.reset()
-        logger = WorkoutLogger(workoutDao, currentWorkoutId, hData, sportDefinition?.sensors ?: emptyList()).also {
+        hasHardwareBarometer = sensorManager.getDefaultSensor(Sensor.TYPE_PRESSURE) != null
+        altitudeManager.reset(hasBarometer = hasHardwareBarometer)
+        val elevationSource = if (hasHardwareBarometer) ElevationSource.BAROMETER else ElevationSource.GPS
+        logger = WorkoutLogger(
+            workoutDao = workoutDao,
+            workoutId = currentWorkoutId,
+            healthData = hData,
+            sensorConfigs = sportDefinition?.sensors ?: emptyList(),
+            baseType = sportDefinition?.baseType ?: "Other",
+            elevationSource = elevationSource
+        ).also {
             it.seedFromExistingPoints(existingPoints)
         }
         serviceScope.launch(Dispatchers.IO) {
@@ -564,14 +574,16 @@ class WorkoutService : Service(), SensorEventListener {
 
     private fun resumeWorkout() {
         if (status != WorkoutStatus.PAUSED) return
-        status = WorkoutStatus.ACTIVE
         val resumeNow = System.currentTimeMillis()
         lastResumeTimeMillis = resumeNow
         lastActiveCalorieTickMillis = resumeNow
-        // Resetuj parametry ruchu, aby nie liczyć skoku dystansu/kroków/prędkości podczas pauzy
+        // Resetuj parametry ruchu PRZED przełączeniem statusu na ACTIVE (unika wyścigu z timerJob/Dispatchers.Default)
         lastLocation = null
         lastSensorStepCount = -1
         speedKmH = 0f
+        altitudeManager.onPauseOrResume()
+        logger?.onPauseOrResumeBoundary()
+        status = WorkoutStatus.ACTIVE
 
         updateInMemorySessionState(status, currentWorkoutId, currentDefinitionId)
         updateGpsForPauseState(wasActive = false)
@@ -667,7 +679,9 @@ class WorkoutService : Service(), SensorEventListener {
                 durationSeconds = totalSeconds,
                 totalDistanceMeters = officialDistanceMeters,
                 totalSteps = currentSteps,
-                totalDistanceGpsMeters = totalDistance.toDouble()
+                totalDistanceGpsMeters = totalDistance.toDouble(),
+                baseType = sportDefinition?.baseType ?: "Other",
+                elevationSource = if (hasHardwareBarometer) ElevationSource.BAROMETER else ElevationSource.GPS
             )
             
             val avgSpeedSteps = if (durationHours > 0) (distanceStepsMeters / 1000.0) / durationHours else 0.0
@@ -681,8 +695,8 @@ class WorkoutService : Service(), SensorEventListener {
                 distanceGps = if (isRecording(WorkoutSensor.DISTANCE_GPS)) totalDistance.toDouble() else null,
                 avgSpeedSteps = if (isRecording(WorkoutSensor.SPEED_STEPS)) avgSpeedSteps else null,
                 avgSpeedGps = if (isRecording(WorkoutSensor.SPEED_GPS)) avgSpeedGps else null,
-                totalAscent = if (isRecording(WorkoutSensor.TOTAL_ASCENT)) sessionStats.totalAscent else null,
-                totalDescent = if (isRecording(WorkoutSensor.TOTAL_DESCENT)) sessionStats.totalDescent else null,
+                totalAscent = if (isRecording(WorkoutSensor.TOTAL_ASCENT)) (logger?.currentTotalAscent ?: sessionStats.totalAscent) else null,
+                totalDescent = if (isRecording(WorkoutSensor.TOTAL_DESCENT)) (logger?.currentTotalDescent ?: sessionStats.totalDescent) else null,
                 avgBpm = if (isRecording(WorkoutSensor.HEART_RATE)) sessionStats.avgHr.toDouble() else null,
                 maxBpm = if (isRecording(WorkoutSensor.HEART_RATE)) sessionStats.maxHr else null,
                 totalCalories = if (isRecording(WorkoutSensor.CALORIES_SUM)) totalCaloriesAcc else null,
@@ -691,6 +705,7 @@ class WorkoutService : Service(), SensorEventListener {
                 avgPace = sessionStats.avgPace,
                 maxSpeed = sessionStats.maxSpeed,
                 maxAltitude = sessionStats.maxAltitude,
+                minAltitude = sessionStats.minAltitude,
                 avgStepLength = sessionStats.avgStepLength,
                 avgCadence = sessionStats.avgCadence,
                 maxCadence = sessionStats.maxCadence,
@@ -771,19 +786,20 @@ class WorkoutService : Service(), SensorEventListener {
                     val calorieMinNow = healthData?.let { CalorieCalculator.calculateHRR(heartRate, it) } ?: 0.0
                     totalCaloriesAcc += (calorieMinNow / 60000.0) * deltaMillis
                     
+                    val tracksGps = requiredHardware.gps && !requiredHardware.gpsOnlyForAltitudeCalibration
                     val lastPoint = logger?.logData(
                         durationSeconds = totalSeconds,
-                        lat = lastLocation?.latitude,
-                        lon = lastLocation?.longitude,
-                        bpm = heartRate,
-                        kroki = currentSteps,
-                        gpsDystans = totalDistance,
-                        predkoscGps = speedKmH,
+                        lat = if (tracksGps) lastLocation?.latitude else null,
+                        lon = if (tracksGps) lastLocation?.longitude else null,
+                        bpm = if (requiredHardware.heartRate) heartRate else null,
+                        kroki = if (requiredHardware.stepCounter) currentSteps else null,
+                        gpsDystans = if (tracksGps) totalDistance else null,
+                        predkoscGps = if (tracksGps) speedKmH else null,
                         wysokosc = altitude,
                         calorieMin = calorieMinNow,
                         calorieSum = totalCaloriesAcc,
                         pressure = if (pressureValue > 0) pressureValue else null,
-                        accuracy = lastLocation?.accuracy
+                        accuracy = if (tracksGps) lastLocation?.accuracy else null
                     )
                     
                     if (lastPoint != null) {
@@ -865,15 +881,17 @@ class WorkoutService : Service(), SensorEventListener {
                     lastLocation = location
                     speedKmH = location.speed * 3.6f
                     
-                    // Kalibracja wysokości GPS dla barometru
-                    if (location.hasAltitude()) {
-                        altitudeManager.setGpsAltitude(location.altitude)
-                        if (requiredHardware.gpsOnlyForAltitudeCalibration && !gpsAltitudeCalibrated) {
-                            // GPS włączony wyłącznie do kalibracji barometru — wyłączamy po pierwszym fixie
-                            gpsAltitudeCalibrated = true
-                            applyGpsMode(WatchGpsMode.OFF)
-                            return
-                        }
+                    // Kalibracja wysokości barometru na podstawie stabilnych fixów GPS (lub fallback GPS bez barometru)
+                    val updatedAlt = altitudeManager.onGpsLocation(location)
+                    if (!hasHardwareBarometer && updatedAlt != null) {
+                        altitude = updatedAlt
+                    }
+                    if (requiredHardware.gpsOnlyForAltitudeCalibration && hasHardwareBarometer && !gpsAltitudeCalibrated && altitudeManager.isCalibrated()) {
+                        // GPS włączony wyłącznie do kalibracji barometru — wyłączamy po stabilnej kalibracji
+                        gpsAltitudeCalibrated = true
+                        speedKmH = 0f
+                        applyGpsMode(WatchGpsMode.OFF)
+                        return
                     }
                 }
             }
@@ -903,7 +921,7 @@ class WorkoutService : Service(), SensorEventListener {
 
     private fun updateGpsForPauseState(wasActive: Boolean) {
         val gpsStillNeeded = requiredHardware.gps &&
-            !(requiredHardware.gpsOnlyForAltitudeCalibration && gpsAltitudeCalibrated)
+            !(requiredHardware.gpsOnlyForAltitudeCalibration && hasHardwareBarometer && gpsAltitudeCalibrated)
         if (!gpsStillNeeded) return
         when (resolveGpsModeOnPauseToggle(wasActive = wasActive, nowPaused = status == WorkoutStatus.PAUSED)) {
             WatchGpsMode.PAUSED_KEEP_WARM -> {
