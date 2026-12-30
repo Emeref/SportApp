@@ -4,6 +4,22 @@ Wszystkie istotne zmiany w aplikacji SportApp (`:mobile` i `:wear`) są dokument
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+### Dodano
+- Tryb startu i pełnej rejestracji aktywności bezpośrednio z telefonu (bez podłączonego zegarka) pod flagą `feature.phone_workout.enabled=true`:
+  - Uprawnienia Android 14/15 (`targetSdk=35`): `ACTIVITY_RECOGNITION`, `FOREGROUND_SERVICE_HEALTH`, `WAKE_LOCK` oraz niezależny `PhoneWorkoutService` (`foregroundServiceType="location|health"`) z dynamicznym wyliczaniem dozwolonej maski FGS (`resolveForegroundServiceType`) bez ryzyka `SecurityException`.
+  - Warstwa sensorów i obliczeń telefonu: `PhoneSensorCapabilities` / `PhoneSensorCapabilityResolver` (GPS, barometr z fallbackiem na wysokość GPS, krokomierz z degradacją przy braku sensora lub uprawnienia), współdzielony z `GpxImporter` kalkulator kalorii `PhoneCalorieEstimator` (model MET z korektą prędkości oraz spadkiem do spoczynkowego `1.5 MET` na postoju na podstawie 20-sekundowego okna chwilowej kadencji), buforowany logger 1 Hz `PhoneWorkoutLogger` (z `ElevationProcessor` i 3 s kubełkami `live_metric_samples`), `PhoneActiveSessionStore` (checkpointy DataStore i crash recovery w `PhoneWorkoutSessionController` oraz 10 h `PARTIAL_WAKE_LOCK`).
+  - Przełącznik `Zegarek | Telefon` w arkuszu wyboru sportu (`+`) na `HomeScreen` (domyślnie `Zegarek` gdy zegarek połączony, automatyczne przełączenie na `Telefon` gdy zegarek offline), podgląd dostępnych czujników telefonu, baner aktywnej sesji telefonu oraz blokada równoległego startu sesji telefon + zegarek.
+  - Obsługa trybu `LiveSessionSource.PHONE` w `LiveTrackingViewModel` i `LiveTrackingScreen`: lokalne Pauza/Wznów/Stop (z wyrejestrowaniem sensorów w pauzie), ukrycie czerwonej pigułki tętna HR na mapie oraz pustego wykresu HR w `LiveChartCatalog`, nieblokujące banery `Permission Denied` (GPS i Aktywność fizyczna z odświeżaniem uprawnień po powrocie z Ustawień) oraz automatyczne przejście do `ActivityDetailScreen` po zakończeniu treningu.
+- Jednokierunkowa synchronizacja lekkich podsumowań treningów `:mobile -> :wear` (`/mobile_workout_summaries/<startTime>` bez `workout_points`): `MobileWorkoutSummarySyncManager` z dedykowaną kolejką DataStore wyłącznie dla treningów nagranych na telefonie, obsługa w `WearSyncService` + `wear/src/main/AndroidManifest.xml`, deduplikacja w `wear/.../WorkoutDao.upsertMobileSummaryWorkout` z inwariantem anty-pętlowym (`isSynced = true, isFinished = true`) oraz zachowaniem pól lokalnych, reaktywne statystyki `StatisticsViewModel` i automatyczne odświeżanie komplikacji `MainComplicationService`.
+- Komplet 13 nowych kluczy tłumaczeń trybu treningu na telefonie we wszystkich 7 językach `MobileTexts` (`PL`, `EN`, `DE`, `ES`, `FR`, `IT`, `PT`).
+- Nowe testy jednostkowe i integracyjne: `PhoneWorkoutTest` (`:mobile`) oraz `MobileSummarySyncTest` (`:wear`), a także rozszerzone testy w `FeatureFlagGatingTest` i `MobileLocalizationConsistencyTest` (`247/247` zielonych: `181` `:mobile`, `66` `:wear`).
+
+### Zmieniono
+- Podniesiono wersję aplikacji w `gradle.properties` do `0.5.0` (`APP_BASE_VERSION_CODE=6`: `:mobile = 10006`, `:wear = 20006`).
+- Wydzielono tabelę bazowych MET i przeliczanie kalorii w `GpxImporter` do współdzielonego `PhoneCalorieEstimator`.
+
 ## [0.4.1] - 2026-12-30
 
 ### Dodano
