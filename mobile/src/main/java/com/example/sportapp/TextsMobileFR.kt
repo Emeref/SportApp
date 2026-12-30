@@ -694,4 +694,19 @@ object TextsMobileFR : MobileTexts {
         if (count == 1) "Dénivelé recalculé pour 1 activité" else "Dénivelé recalculé pour $count activités"
     override val ELEVATION_MIGRATION_PARTIAL_TITLE = "Certaines activités n'ont pas été recalculées"
     override val ELEVATION_MIGRATION_PARTIAL_DESC = "Le système n'a pas recalculé les données de dénivelé pour les activités suivantes et a restauré leurs valeurs d'origine :"
+
+    // Phone-only workout mode
+    override val START_TARGET_WATCH = "Montre"
+    override val START_TARGET_PHONE = "Téléphone"
+    override val PHONE_WORKOUT_SENSORS_PREFIX = "Capteurs du téléphone :"
+    override val PHONE_WORKOUT_SENSOR_BAROMETER = "Baromètre"
+    override val PHONE_WORKOUT_SENSOR_STEPS = "Podomètre"
+    override val PHONE_WORKOUT_NO_HR_NOTE = "Sans montre, la fréquence cardiaque (FC) est indisponible ; calories estimées (MET)."
+    override val PHONE_WORKOUT_WATCH_OFFLINE_HINT = "Montre hors ligne — démarrage sur téléphone sélectionné."
+    override val ERROR_WORKOUT_ALREADY_ACTIVE = "Un autre entraînement est déjà actif"
+    override val PHONE_WORKOUT_STOP_CONFIRM_DESC = "L'entraînement sera terminé et enregistré sur le téléphone."
+    override val PHONE_WORKOUT_STARTING = "Démarrage des capteurs du téléphone..."
+    override val PHONE_WORKOUT_CHARTS_WAITING = "Collecte des données de graphiques du téléphone..."
+    override val PERM_ACTIVITY_DENIED_TITLE = "Autorisation d'activité physique refusée"
+    override val PERM_ACTIVITY_DENIED_DESC = "Activez l'autorisation d'activité physique dans les paramètres pour compter les pas et la cadence."
 }

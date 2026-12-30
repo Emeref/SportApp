@@ -658,4 +658,19 @@ object TextsMobileEN : MobileTexts {
         if (count == 1) "Recalculated elevation for 1 activity" else "Recalculated elevation for $count activities"
     override val ELEVATION_MIGRATION_PARTIAL_TITLE = "Some activities were not recalculated"
     override val ELEVATION_MIGRATION_PARTIAL_DESC = "The system did not recalculate elevation data for the following activities and restored their original values:"
+
+    // Phone-only workout mode
+    override val START_TARGET_WATCH = "Watch"
+    override val START_TARGET_PHONE = "Phone"
+    override val PHONE_WORKOUT_SENSORS_PREFIX = "Phone sensors:"
+    override val PHONE_WORKOUT_SENSOR_BAROMETER = "Barometer"
+    override val PHONE_WORKOUT_SENSOR_STEPS = "Step counter"
+    override val PHONE_WORKOUT_NO_HR_NOTE = "Without a watch, heart rate (HR) is unavailable; calories are estimated (MET)."
+    override val PHONE_WORKOUT_WATCH_OFFLINE_HINT = "Watch offline — switched to phone start."
+    override val ERROR_WORKOUT_ALREADY_ACTIVE = "Another workout is already active"
+    override val PHONE_WORKOUT_STOP_CONFIRM_DESC = "The workout will be stopped and saved on the phone."
+    override val PHONE_WORKOUT_STARTING = "Starting phone sensors..."
+    override val PHONE_WORKOUT_CHARTS_WAITING = "Collecting chart data from phone..."
+    override val PERM_ACTIVITY_DENIED_TITLE = "Physical activity permission denied"
+    override val PERM_ACTIVITY_DENIED_DESC = "Enable physical activity permission in settings to count steps and cadence from your phone."
 }

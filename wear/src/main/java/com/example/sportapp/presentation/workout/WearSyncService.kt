@@ -1,10 +1,14 @@
 package com.example.sportapp.presentation.workout
 
+import android.content.ComponentName
 import android.content.Intent
 import android.util.Log
+import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
+import com.example.sportapp.complication.MainComplicationService
 import com.example.sportapp.config.WearFeatureFlagProvider
 import com.example.sportapp.data.db.WorkoutDao
 import com.example.sportapp.data.db.WorkoutDefinitionDao
+import com.example.sportapp.data.db.WorkoutEntity
 import com.example.sportapp.data.model.WorkoutDefinition
 import com.example.sportapp.data.model.createDefaultWorkoutDefinition
 import com.example.sportapp.presentation.MainActivity
@@ -22,6 +26,7 @@ import com.google.android.gms.wearable.WearableListenerService
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -317,6 +322,44 @@ class WearSyncService : WearableListenerService() {
                             }
                         }
                     }
+                    path.startsWith("/mobile_workout_summaries/") -> {
+                        val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+                        val summaryJson = dataMap.getString("summary_json") ?: return@forEach
+                        val itemUri = event.dataItem.uri
+                        scope.launch {
+                            try {
+                                val summaryEntity = parseMobileWorkoutSummary(summaryJson, gson)
+                                if (summaryEntity != null) {
+                                    val savedId = workoutDao.upsertMobileSummaryWorkout(summaryEntity)
+                                    Log.d(
+                                        "WearSyncService",
+                                        "Upserted mobile workout summary id=$savedId (${summaryEntity.activityName}, start=${summaryEntity.startTime}, isSynced=true)"
+                                    )
+                                    if (wearFeatureFlagProvider.isWearTilesComplicationsEnabled) {
+                                        runCatching {
+                                            ComplicationDataSourceUpdateRequester.create(
+                                                this@WearSyncService,
+                                                ComponentName(this@WearSyncService, MainComplicationService::class.java)
+                                            ).requestUpdateAll()
+                                        }.onFailure {
+                                            Log.w("WearSyncService", "Failed to request complication refresh after summary sync", it)
+                                        }
+                                    }
+                                    try {
+                                        Wearable.getDataClient(this@WearSyncService).deleteDataItems(itemUri).await()
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        Log.w("WearSyncService", "Failed to delete processed mobile summary DataItem", e)
+                                    }
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.e("WearSyncService", "Failed to process mobile workout summary", e)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -369,6 +412,25 @@ class WearSyncService : WearableListenerService() {
                 val startTime = parts.getOrNull(1)?.toLongOrNull() ?: 0L
                 Triple(workoutId, startTime, null)
             }
+        }
+
+        internal fun parseMobileWorkoutSummary(json: String, gson: Gson = Gson()): WorkoutEntity? {
+            return runCatching {
+                val parsed = gson.fromJson(json, WorkoutEntity::class.java) ?: return null
+                val safeName = (parsed.activityName as String?)?.trim()
+                if (safeName.isNullOrEmpty() || parsed.startTime <= 0L) return null
+                val safeBaseType = (parsed.baseType as String?)?.takeIf { it.isNotBlank() } ?: "Other"
+                val safeDurationFormatted = (parsed.durationFormatted as String?)?.takeIf { it.isNotBlank() } ?: "00:00:00"
+                parsed.copy(
+                    id = 0L,
+                    activityName = safeName,
+                    baseType = safeBaseType,
+                    durationFormatted = safeDurationFormatted,
+                    durationSeconds = parsed.durationSeconds.coerceAtLeast(0L),
+                    isSynced = true,
+                    isFinished = true
+                )
+            }.getOrNull()
         }
     }
 }

@@ -50,6 +50,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.sportapp.LocalMobileTexts
 import com.example.sportapp.config.LocalFeatureFlags
 import com.example.sportapp.data.model.WorkoutSensor
+import com.example.sportapp.data.model.getLocalizedActivityName
+import com.example.sportapp.presentation.phoneworkout.LiveSessionSource
 import com.example.sportapp.presentation.settings.AppMapType
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
@@ -63,6 +65,7 @@ import java.util.*
 fun LiveTrackingScreen(
     viewModel: LiveTrackingViewModel,
     onBack: () -> Unit,
+    onNavigateToActivityDetail: ((Long) -> Unit)? = null,
     mapContent: (@Composable (Modifier) -> Unit)? = null
 ) {
     val texts = LocalMobileTexts.current
@@ -83,6 +86,10 @@ fun LiveTrackingScreen(
     val mobileSettings by viewModel.mobileSettings.collectAsState()
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val liveChartsUiState by viewModel.liveChartsUiState.collectAsStateWithLifecycle()
+    val sessionSource by viewModel.sessionSource.collectAsStateWithLifecycle()
+    val phoneHardwarePlan by viewModel.phoneHardwarePlan.collectAsStateWithLifecycle()
+    val completedPhoneWorkoutId by viewModel.completedPhoneWorkoutId.collectAsStateWithLifecycle()
+    val isPhoneSession = sessionSource == LiveSessionSource.PHONE
     val isLiveChartsFeatureEnabled = featureFlags.isEffectiveLiveChartsEnabled
 
     val cameraPositionState = rememberCameraPositionState()
@@ -92,6 +99,15 @@ fun LiveTrackingScreen(
     var showMapTypeDialog by remember { mutableStateOf(false) }
     var showStopConfirmDialog by remember { mutableStateOf(false) }
     var continueWithoutMap by remember { mutableStateOf(false) }
+    var dismissActivityPermBanner by remember { mutableStateOf(false) }
+
+    LaunchedEffect(completedPhoneWorkoutId) {
+        val workoutId = completedPhoneWorkoutId
+        if (workoutId != null && onNavigateToActivityDetail != null) {
+            viewModel.consumeCompletedPhoneWorkout()
+            onNavigateToActivityDetail(workoutId)
+        }
+    }
 
     val mapRequestedByDefinition = featureFlags.isMapsEnabled &&
         (activeDefinition?.sensors?.find { it.sensorId == WorkoutSensor.MAP.id }?.isRecording == true)
@@ -101,6 +117,11 @@ fun LiveTrackingScreen(
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var hasActivityRecognitionPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
         )
     }
 
@@ -114,6 +135,9 @@ fun LiveTrackingScreen(
                     hasLocationPermission =
                         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    hasActivityRecognitionPermission =
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+                    viewModel.refreshPhonePermissions()
                 }
                 Lifecycle.Event.ON_STOP -> viewModel.setScreenVisible(false)
                 else -> Unit
@@ -168,14 +192,18 @@ fun LiveTrackingScreen(
         }
     }
 
-    if (isFinished && !isFullScreenMap) {
+    if (isFinished && !isFullScreenMap && !(isPhoneSession && onNavigateToActivityDetail != null)) {
         AlertDialog(
             onDismissRequest = { /* Wyłączamy dismiss poza przyciskami */ },
             title = { Text(texts.LIVE_TRACKING_FINISHED_TITLE) },
             text = { Text(texts.LIVE_TRACKING_FINISHED_DESC) },
             confirmButton = {
                 Button(onClick = {
-                    viewModel.clearLiveTrackingData()
+                    if (isPhoneSession) {
+                        viewModel.consumeCompletedPhoneWorkout()
+                    } else {
+                        viewModel.clearLiveTrackingData()
+                    }
                     onBack()
                 }) {
                     Text(texts.LIVE_TRACKING_BTN_FINISH)
@@ -206,7 +234,12 @@ fun LiveTrackingScreen(
         AlertDialog(
             onDismissRequest = { showStopConfirmDialog = false },
             title = { Text(texts.LIVE_TRACKING_STOP_CONFIRM_TITLE) },
-            text = { Text(texts.LIVE_TRACKING_STOP_CONFIRM_DESC) },
+            text = {
+                Text(
+                    if (isPhoneSession) texts.PHONE_WORKOUT_STOP_CONFIRM_DESC
+                    else texts.LIVE_TRACKING_STOP_CONFIRM_DESC
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -233,7 +266,8 @@ fun LiveTrackingScreen(
                 TopAppBar(
                     title = { 
                         Column {
-                            val rawName = activeDefinition?.name ?: texts.LIVE_TRACKING_TITLE
+                            val rawName = activeDefinition?.name?.let { getLocalizedActivityName(it, texts) }
+                                ?: texts.LIVE_TRACKING_TITLE
                             Text(
                                 text = rawName,
                                 maxLines = 1,
@@ -330,8 +364,10 @@ fun LiveTrackingScreen(
         ) { padding ->
             val trackingPageContent: @Composable (Modifier) -> Unit = { contentModifier ->
                 Column(modifier = contentModifier) {
-                // Map Permission Denied banner (non-blocking — user can open settings or continue without map)
-                if (mapRequestedByDefinition && !hasLocationPermission && !continueWithoutMap && !isFullScreenMap) {
+                // Location Permission Denied banner (non-blocking — covers both MAP and GPS-only phone workouts)
+                val locationNeededForSession = mapRequestedByDefinition ||
+                    (isPhoneSession && phoneHardwarePlan?.needsLocationPermissionWarning == true)
+                if (locationNeededForSession && !hasLocationPermission && !continueWithoutMap && !isFullScreenMap) {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -363,6 +399,50 @@ fun LiveTrackingScreen(
                                 }
                                 TextButton(onClick = { continueWithoutMap = true }) {
                                     Text(texts.PERM_CONTINUE_WITHOUT_MAP)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Activity Recognition Permission Denied banner (non-blocking — phone-only step workouts)
+                if (isPhoneSession &&
+                    phoneHardwarePlan?.needsActivityPermissionWarning == true &&
+                    !hasActivityRecognitionPermission &&
+                    !dismissActivityPermBanner &&
+                    !isFullScreenMap
+                ) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = texts.PERM_ACTIVITY_DENIED_TITLE,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = texts.PERM_ACTIVITY_DENIED_DESC,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            data = Uri.fromParts("package", context.packageName, null)
+                                        }
+                                        runCatching { context.startActivity(intent) }
+                                    }
+                                ) {
+                                    Text(texts.PERM_OPEN_SETTINGS)
+                                }
+                                TextButton(onClick = { dismissActivityPermBanner = true }) {
+                                    Text(texts.SETTINGS_CLOSE)
                                 }
                             }
                         }
@@ -442,47 +522,48 @@ fun LiveTrackingScreen(
                             }
                         }
 
-                        // Heart Rate Overlay - Bottom Center
+                        // Heart Rate Overlay - Bottom Center (ukrywany w trybie telefonu bez czujnika HR)
                         val hrValue = sensorData["bpm"]
                         val isHrAvailable = !hrValue.isNullOrBlank() && hrValue != "--"
-                        
-                        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-                        val alpha by infiniteTransition.animateFloat(
-                            initialValue = 1f,
-                            targetValue = 0.3f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(1000),
-                                repeatMode = RepeatMode.Reverse
-                            ),
-                            label = "alpha"
-                        )
-                        
-                        Surface(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(16.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                            shape = RoundedCornerShape(24.dp)
-                        ) {
-                            Row(
+                        if (!isPhoneSession || isHrAvailable) {
+                            val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+                            val alpha by infiniteTransition.animateFloat(
+                                initialValue = 1f,
+                                targetValue = 0.3f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(1000),
+                                    repeatMode = RepeatMode.Reverse
+                                ),
+                                label = "alpha"
+                            )
+
+                            Surface(
                                 modifier = Modifier
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    .then(if (isHrAvailable) Modifier.alpha(alpha) else Modifier),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .align(Alignment.BottomCenter)
+                                    .padding(16.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                                shape = RoundedCornerShape(24.dp)
                             ) {
-                                Text(
-                                    text = if (isHrAvailable) hrValue!! else "---",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.Red
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Icon(
-                                    imageVector = Icons.Default.Favorite,
-                                    contentDescription = null,
-                                    tint = Color.Red,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        .then(if (isHrAvailable) Modifier.alpha(alpha) else Modifier),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isHrAvailable) hrValue!! else "---",
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.Red
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.Favorite,
+                                        contentDescription = null,
+                                        tint = Color.Red,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -524,19 +605,23 @@ fun LiveTrackingScreen(
                     ) {
                         if (sensorData.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(texts.LIVE_TRACKING_WAITING_FOR_WATCH, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = if (isPhoneSession) texts.PHONE_WORKOUT_STARTING else texts.LIVE_TRACKING_WAITING_FOR_WATCH,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
                             }
                         } else {
-                            // BPM is only excluded from widgets when displayed on the map overlay
+                            // BPM is excluded from widgets when shown on map overlay OR in phone-only mode without HR
+                            val hideHrWidget = showMap || (isPhoneSession && sensorData[WorkoutSensor.HEART_RATE.id].isNullOrBlank())
                             val activeWidgets = activeDefinition?.sensors?.filter {
-                                it.isVisible && (it.sensorId != WorkoutSensor.HEART_RATE.id || !showMap) && it.sensorId != WorkoutSensor.MAP.id
+                                it.isVisible && (it.sensorId != WorkoutSensor.HEART_RATE.id || !hideHrWidget) && it.sensorId != WorkoutSensor.MAP.id
                             } ?: emptyList()
 
                             val widgetPairs: List<Pair<String, String>> = if (
                                 activeWidgets.isEmpty() && (activeDefinition?.sensors?.any { it.isVisible } != true)
                             ) {
                                 sensorData.keys
-                                    .filter { it !in LiveSessionProtocol.METADATA_KEYS && (!showMap || it != WorkoutSensor.HEART_RATE.id) }
+                                    .filter { it !in LiveSessionProtocol.METADATA_KEYS && (!hideHrWidget || it != WorkoutSensor.HEART_RATE.id) }
                                     .map { key -> texts.getSensorLabel(key) to (sensorData[key] ?: "--") }
                             } else {
                                 activeWidgets.map { config ->
@@ -687,7 +772,8 @@ fun LiveTrackingScreen(
                             producers = viewModel.liveChartProducers,
                             isPaused = isPaused,
                             onToggleShowAll = { viewModel.setShowAllLiveCharts(it) },
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
+                            waitingDataText = if (isPhoneSession) texts.PHONE_WORKOUT_CHARTS_WAITING else null
                         )
                     }
                 }

@@ -115,6 +115,8 @@ class HomeViewModelTest {
             liveLocationDao = mockk<LiveLocationDao>(relaxed = true),
             settingsManager = settingsManager,
             elevationMigrationManager = migrationManager,
+            phoneWorkoutSessionController = mockk(relaxed = true),
+            mobileWorkoutSummarySyncManager = mockk(relaxed = true),
             featureFlagProvider = StaticFeatureFlagProvider(AppFeatureFlags(isLiveTrackingEnabled = false))
         )
 
@@ -240,6 +242,8 @@ class HomeViewModelTest {
             liveLocationDao = mockk<LiveLocationDao>(relaxed = true),
             settingsManager = settingsManager,
             elevationMigrationManager = migrationManager,
+            phoneWorkoutSessionController = mockk(relaxed = true),
+            mobileWorkoutSummarySyncManager = mockk(relaxed = true),
             featureFlagProvider = StaticFeatureFlagProvider(AppFeatureFlags(isLiveTrackingEnabled = false))
         )
 

@@ -568,6 +568,21 @@ interface MobileTexts {
     fun elevationMigrationSuccess(count: Int): String
     val ELEVATION_MIGRATION_PARTIAL_TITLE: String
     val ELEVATION_MIGRATION_PARTIAL_DESC: String
+
+    // Phone-only workout mode
+    val START_TARGET_WATCH: String
+    val START_TARGET_PHONE: String
+    val PHONE_WORKOUT_SENSORS_PREFIX: String
+    val PHONE_WORKOUT_SENSOR_BAROMETER: String
+    val PHONE_WORKOUT_SENSOR_STEPS: String
+    val PHONE_WORKOUT_NO_HR_NOTE: String
+    val PHONE_WORKOUT_WATCH_OFFLINE_HINT: String
+    val ERROR_WORKOUT_ALREADY_ACTIVE: String
+    val PHONE_WORKOUT_STOP_CONFIRM_DESC: String
+    val PHONE_WORKOUT_STARTING: String
+    val PHONE_WORKOUT_CHARTS_WAITING: String
+    val PERM_ACTIVITY_DENIED_TITLE: String
+    val PERM_ACTIVITY_DENIED_DESC: String
 }
 
 val LocalMobileTexts = staticCompositionLocalOf<MobileTexts> {

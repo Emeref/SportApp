@@ -76,7 +76,8 @@ fun LiveChartsTabContent(
     producers: Map<String, ChartEntryModelProducer>,
     isPaused: Boolean,
     onToggleShowAll: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    waitingDataText: String? = null
 ) {
     val texts = LocalMobileTexts.current
 
@@ -168,7 +169,7 @@ fun LiveChartsTabContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = texts.LIVE_CHARTS_WAITING_DATA,
+                        text = waitingDataText ?: texts.LIVE_CHARTS_WAITING_DATA,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center

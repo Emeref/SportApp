@@ -409,6 +409,8 @@ class FeatureFlagGatingTest {
                     every { elevationMigrationFailedReportFlow } returns flowOf(emptyList())
                 },
                 elevationMigrationManager = mockk(relaxed = true),
+                phoneWorkoutSessionController = mockk(relaxed = true),
+                mobileWorkoutSummarySyncManager = mockk(relaxed = true),
                 featureFlagProvider = StaticFeatureFlagProvider(AppFeatureFlags(isLiveTrackingEnabled = false))
             )
 
@@ -455,5 +457,14 @@ class FeatureFlagGatingTest {
         assertFalse(AppFeatureFlags(isLiveTrackingEnabled = true, isLiveChartsEnabled = false).isEffectiveLiveChartsEnabled)
         assertFalse(AppFeatureFlags(isLiveTrackingEnabled = false, isLiveChartsEnabled = true).isEffectiveLiveChartsEnabled)
         assertFalse(AppFeatureFlags(isLiveTrackingEnabled = false, isLiveChartsEnabled = false).isEffectiveLiveChartsEnabled)
+    }
+
+    @Test
+    fun `isEffectivePhoneWorkoutEnabled requires both liveTracking and phoneWorkout flags`() {
+        assertTrue(AppFeatureFlags().isPhoneWorkoutEnabled)
+        assertTrue(AppFeatureFlags(isLiveTrackingEnabled = true, isPhoneWorkoutEnabled = true).isEffectivePhoneWorkoutEnabled)
+        assertFalse(AppFeatureFlags(isLiveTrackingEnabled = true, isPhoneWorkoutEnabled = false).isEffectivePhoneWorkoutEnabled)
+        assertFalse(AppFeatureFlags(isLiveTrackingEnabled = false, isPhoneWorkoutEnabled = true).isEffectivePhoneWorkoutEnabled)
+        assertFalse(AppFeatureFlags(isLiveTrackingEnabled = false, isPhoneWorkoutEnabled = false).isEffectivePhoneWorkoutEnabled)
     }
 }

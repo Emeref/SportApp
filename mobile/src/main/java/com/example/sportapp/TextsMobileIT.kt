@@ -658,4 +658,19 @@ object TextsMobileIT : MobileTexts {
         if (count == 1) "Dislivello ricalcolato per 1 attività" else "Dislivello ricalcolato per $count attività"
     override val ELEVATION_MIGRATION_PARTIAL_TITLE = "Alcune attività non ricalcolate"
     override val ELEVATION_MIGRATION_PARTIAL_DESC = "Il sistema non ha ricalcolato i dati di dislivello per le seguenti attività e ha ripristinato i valori originali:"
+
+    // Phone-only workout mode
+    override val START_TARGET_WATCH = "Orologio"
+    override val START_TARGET_PHONE = "Telefono"
+    override val PHONE_WORKOUT_SENSORS_PREFIX = "Sensori telefono:"
+    override val PHONE_WORKOUT_SENSOR_BAROMETER = "Barometro"
+    override val PHONE_WORKOUT_SENSOR_STEPS = "Contapassi"
+    override val PHONE_WORKOUT_NO_HR_NOTE = "Senza orologio la frequenza cardiaca (FC) non è disponibile; calorie stimate (MET)."
+    override val PHONE_WORKOUT_WATCH_OFFLINE_HINT = "Orologio offline — avvio da telefono selezionato."
+    override val ERROR_WORKOUT_ALREADY_ACTIVE = "Un altro allenamento è già attivo"
+    override val PHONE_WORKOUT_STOP_CONFIRM_DESC = "L'allenamento verrà terminato e salvato sul telefono."
+    override val PHONE_WORKOUT_STARTING = "Avvio sensori del telefono..."
+    override val PHONE_WORKOUT_CHARTS_WAITING = "Raccolta dati grafici dal telefono..."
+    override val PERM_ACTIVITY_DENIED_TITLE = "Permesso attività fisica negato"
+    override val PERM_ACTIVITY_DENIED_DESC = "Attiva il permesso attività fisica nelle impostazioni per contare passi e cadenza dal telefono."
 }

@@ -50,6 +50,7 @@ android {
         val isBillingTestUnlockEnabled = featureFlag("feature.billing_test_unlock.enabled", true)
         val isLiveTrackingEnabled = featureFlag("feature.live_tracking.enabled", true)
         val isLiveChartsEnabled = featureFlag("feature.live_charts.enabled", true)
+        val isPhoneWorkoutEnabled = featureFlag("feature.phone_workout.enabled", true)
         val isMapsEnabled = featureFlag("feature.maps.enabled", true)
         val isWearTilesComplicationsEnabled = featureFlag("feature.wear_tiles_complications.enabled", true)
         val isExportFitEnabled = featureFlag("feature.export_fit.enabled", true)
@@ -66,6 +67,7 @@ android {
         manifestPlaceholders["ENABLE_STRAVA_DEEPLINK"] = isStravaEnabled.toString()
         manifestPlaceholders["ENABLE_HEALTH_CONNECT"] = isHealthConnectEnabled.toString()
         manifestPlaceholders["ENABLE_LIVE_TRACKING"] = isLiveTrackingEnabled.toString()
+        manifestPlaceholders["ENABLE_PHONE_WORKOUT"] = (isLiveTrackingEnabled && isPhoneWorkoutEnabled).toString()
 
         buildConfigField("String", "STRAVA_CLIENT_ID", "\"${stravaClientId.replace("\"", "\\\"")}\"")
         buildConfigField("String", "STRAVA_CLIENT_SECRET", "\"${stravaClientSecret.replace("\"", "\\\"")}\"")
@@ -76,6 +78,7 @@ android {
         buildConfigField("boolean", "FEATURE_BILLING_TEST_UNLOCK_ENABLED", isBillingTestUnlockEnabled.toString())
         buildConfigField("boolean", "FEATURE_LIVE_TRACKING_ENABLED", isLiveTrackingEnabled.toString())
         buildConfigField("boolean", "FEATURE_LIVE_CHARTS_ENABLED", isLiveChartsEnabled.toString())
+        buildConfigField("boolean", "FEATURE_PHONE_WORKOUT_ENABLED", isPhoneWorkoutEnabled.toString())
         buildConfigField("boolean", "FEATURE_MAPS_ENABLED", isMapsEnabled.toString())
         buildConfigField("boolean", "FEATURE_WEAR_TILES_COMPLICATIONS_ENABLED", isWearTilesComplicationsEnabled.toString())
         buildConfigField("boolean", "FEATURE_EXPORT_FIT_ENABLED", isExportFitEnabled.toString())

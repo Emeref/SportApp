@@ -662,4 +662,19 @@ object TextsMobilePL : MobileTexts {
         if (count == 1) "Przeliczono przewyższenia dla 1 aktywności" else "Przeliczono przewyższenia dla $count aktywności"
     override val ELEVATION_MIGRATION_PARTIAL_TITLE = "Nie przeliczono części aktywności"
     override val ELEVATION_MIGRATION_PARTIAL_DESC = "System nie przeliczył danych przewyższeń dla poniższych aktywności i przywrócił ich oryginalne wartości:"
+
+    // Phone-only workout mode
+    override val START_TARGET_WATCH = "Zegarek"
+    override val START_TARGET_PHONE = "Telefon"
+    override val PHONE_WORKOUT_SENSORS_PREFIX = "Czujniki telefonu:"
+    override val PHONE_WORKOUT_SENSOR_BAROMETER = "Barometr"
+    override val PHONE_WORKOUT_SENSOR_STEPS = "Krokomierz"
+    override val PHONE_WORKOUT_NO_HR_NOTE = "Bez zegarka brak pomiaru tętna (HR); kalorie szacowane (MET)."
+    override val PHONE_WORKOUT_WATCH_OFFLINE_HINT = "Zegarek offline — wybrano start z telefonu."
+    override val ERROR_WORKOUT_ALREADY_ACTIVE = "Inny trening jest już aktywny"
+    override val PHONE_WORKOUT_STOP_CONFIRM_DESC = "Trening zostanie zakończony i zapisany na telefonie."
+    override val PHONE_WORKOUT_STARTING = "Uruchamianie czujników telefonu..."
+    override val PHONE_WORKOUT_CHARTS_WAITING = "Zbieranie danych wykresów z telefonu..."
+    override val PERM_ACTIVITY_DENIED_TITLE = "Brak uprawnień aktywności fizycznej"
+    override val PERM_ACTIVITY_DENIED_DESC = "Włącz uprawnienie aktywności fizycznej w ustawieniach, aby liczyć kroki i kadencję z telefonu."
 }

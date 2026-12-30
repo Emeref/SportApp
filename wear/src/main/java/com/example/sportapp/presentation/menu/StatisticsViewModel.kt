@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -31,13 +32,14 @@ class StatisticsViewModel @Inject constructor(
 
     private fun observeSettingsAndRefresh() {
         viewModelScope.launch {
-            settings.collectLatest { userSettings ->
-                _stats.value = SummaryManager.getStatsForPeriod(
-                    workoutDao,
-                    userSettings.watchStatsPeriod,
-                    userSettings.watchStatsCustomDays
-                )
-            }
+            combine(settings, workoutDao.getAllWorkouts()) { userSettings, _ -> userSettings }
+                .collectLatest { userSettings ->
+                    _stats.value = SummaryManager.getStatsForPeriod(
+                        workoutDao,
+                        userSettings.watchStatsPeriod,
+                        userSettings.watchStatsCustomDays
+                    )
+                }
         }
     }
 

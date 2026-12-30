@@ -133,4 +133,31 @@ interface WorkoutDao {
         }
         return true
     }
+
+    /**
+     * Zapisuje lub aktualizuje podsumowanie treningu nagranego na telefonie (`:mobile -> :wear`).
+     * Inwariant anty-pętlowy: zawsze zapisuje `isSynced = true, isFinished = true`, więc
+     * `DataLayerManager.syncActivities()` (`WHERE isSynced = 0`) nigdy nie odeśle go z powrotem.
+     */
+    @Transaction
+    suspend fun upsertMobileSummaryWorkout(incoming: WorkoutEntity): Long {
+        val safeSummary = incoming.copy(
+            isSynced = true,
+            isFinished = true
+        )
+        val existing = getWorkoutsByStartTimeAndName(safeSummary.startTime, safeSummary.activityName).firstOrNull()
+        return if (existing != null) {
+            updateWorkout(
+                safeSummary.copy(
+                    id = existing.id,
+                    hcSessionId = existing.hcSessionId ?: safeSummary.hcSessionId,
+                    destinationLatitude = existing.destinationLatitude ?: safeSummary.destinationLatitude,
+                    destinationLongitude = existing.destinationLongitude ?: safeSummary.destinationLongitude
+                )
+            )
+            existing.id
+        } else {
+            insertWorkout(safeSummary.copy(id = 0L))
+        }
+    }
 }

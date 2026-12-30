@@ -9,18 +9,24 @@ import com.example.sportapp.config.StaticFeatureFlagProvider
 import com.example.sportapp.data.ElevationMigrationManager
 import com.example.sportapp.data.FailedElevationMigrationItem
 import com.example.sportapp.data.IWorkoutRepository
+import com.example.sportapp.data.MobileWorkoutSummarySyncManager
 import com.example.sportapp.data.SyncStatusManager
 import com.example.sportapp.data.WearNodeResolver
 import com.example.sportapp.data.db.LiveLocationDao
 import com.example.sportapp.data.model.WorkoutDefinition
 import com.example.sportapp.data.model.WorkoutSensor
 import com.example.sportapp.presentation.livetracking.LiveSessionProtocol
+import com.example.sportapp.presentation.phoneworkout.PhoneSensorCapabilities
+import com.example.sportapp.presentation.phoneworkout.PhoneSensorCapabilityResolver
+import com.example.sportapp.presentation.phoneworkout.PhoneWorkoutSessionController
+import com.example.sportapp.presentation.phoneworkout.PhoneWorkoutUiState
 import com.example.sportapp.presentation.settings.MobileSettingsManager
 import com.example.sportapp.presentation.settings.MobileSettingsState
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.wearable.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
@@ -39,6 +45,8 @@ class HomeViewModel @Inject constructor(
     private val liveLocationDao: LiveLocationDao,
     private val settingsManager: MobileSettingsManager,
     private val elevationMigrationManager: ElevationMigrationManager,
+    private val phoneWorkoutSessionController: PhoneWorkoutSessionController,
+    private val mobileWorkoutSummarySyncManager: MobileWorkoutSummarySyncManager,
     private val featureFlagProvider: FeatureFlagProvider = StaticFeatureFlagProvider()
 ) : ViewModel(), MessageClient.OnMessageReceivedListener, DataClient.OnDataChangedListener {
     private val messageClient by lazy { Wearable.getMessageClient(context) }
@@ -106,10 +114,23 @@ class HomeViewModel @Inject constructor(
     private val _isPaused = MutableStateFlow(false)
     val isPaused = _isPaused.asStateFlow()
 
+    val phoneWorkoutState: StateFlow<PhoneWorkoutUiState> = phoneWorkoutSessionController.state
+
+    private val _isWatchConnected = MutableStateFlow<Boolean?>(null)
+    val isWatchConnected: StateFlow<Boolean?> = _isWatchConnected.asStateFlow()
+
+    private val _phoneSensorCapabilities = MutableStateFlow(PhoneSensorCapabilityResolver.detect(context))
+    val phoneSensorCapabilities: StateFlow<PhoneSensorCapabilities> = _phoneSensorCapabilities.asStateFlow()
+
     private var activityTimeoutJob: Job? = null
 
     init {
         elevationMigrationManager.triggerMigrationIfNeeded()
+        if (featureFlagProvider.isEffectivePhoneWorkoutEnabled) {
+            viewModelScope.launch {
+                phoneWorkoutSessionController.recoverOrphanedSessionIfNeeded()
+            }
+        }
         if (featureFlagProvider.isLiveTrackingEnabled) {
             try {
                 messageClient.addListener(this)
@@ -290,6 +311,16 @@ class HomeViewModel @Inject constructor(
         Log.d("HomeViewModel", "triggerSync: Starting sync request...")
         viewModelScope.launch {
             try {
+                // Wypychamy też zaległe podsumowania treningów nagranych wyłącznie na telefonie (:mobile -> :wear)
+                if (featureFlagProvider.isEffectivePhoneWorkoutEnabled) {
+                    try {
+                        mobileWorkoutSummarySyncManager.syncPendingMobileWorkouts()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("HomeViewModel", "triggerSync: Failed syncing mobile workout summaries", e)
+                    }
+                }
                 val nodes = WearNodeResolver.resolveReachableWatchNodes(context)
                 if (nodes.isNotEmpty()) {
                     nodes.forEach { node ->
@@ -309,9 +340,28 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun refreshStartSheetEnvironment() {
+        _phoneSensorCapabilities.value = PhoneSensorCapabilityResolver.detect(context)
+        viewModelScope.launch {
+            val connected = try {
+                WearNodeResolver.resolveReachableWatchNodes(context).isNotEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("HomeViewModel", "refreshStartSheetEnvironment: Failed to check watch nodes", e)
+                false
+            }
+            _isWatchConnected.value = connected
+        }
+    }
+
     fun startActivityOnWatch(definition: WorkoutDefinition) {
         if (!featureFlagProvider.isLiveTrackingEnabled) return
         viewModelScope.launch {
+            if (phoneWorkoutSessionController.isSessionActive) {
+                _errorEvent.emit(ERROR_WORKOUT_ALREADY_ACTIVE)
+                return@launch
+            }
             try {
                 val nodes = WearNodeResolver.resolveReachableWatchNodes(context)
                 if (nodes.isNotEmpty()) {
@@ -332,6 +382,20 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun startActivityOnPhone(definition: WorkoutDefinition) {
+        if (!featureFlagProvider.isEffectivePhoneWorkoutEnabled) return
+        viewModelScope.launch {
+            if (_activeWorkoutData.value != null || phoneWorkoutSessionController.isSessionActive) {
+                _errorEvent.emit(ERROR_WORKOUT_ALREADY_ACTIVE)
+                return@launch
+            }
+            val started = phoneWorkoutSessionController.startWorkout(definition)
+            if (started) {
+                _navigationEvent.emit("live_tracking")
+            }
+        }
+    }
+
     fun consumeElevationMigrationSuccess() {
         elevationMigrationManager.consumeSuccessNotification()
     }
@@ -344,6 +408,7 @@ class HomeViewModel @Inject constructor(
 
     companion object {
         const val LIVE_DATA_MAX_AGE_MS = LiveSessionProtocol.MAX_SESSION_STATE_AGE_MS
+        const val ERROR_WORKOUT_ALREADY_ACTIVE = "ERROR_WORKOUT_ALREADY_ACTIVE"
 
         internal fun isFreshLiveWorkoutTimestamp(
             timestampMillis: Long,
