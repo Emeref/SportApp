@@ -4,6 +4,23 @@ Wszystkie istotne zmiany w aplikacji SportApp (`:mobile` i `:wear`) są dokument
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
+### Dodano
+- Wspólny deterministyczny procesor serii wykresów `ChartSeriesProcessor` oraz `RawValueChartEntry` (`:mobile`): wygładzanie krzywych średnią kroczącą z 5 ostatnich wyników (trailing SMA-5) dla metryk chwilowych (`bpm`, `kalorie_min`, `kroki_min`, `wysokosc`, `predkosc`, `predkosc_kroki`, `pressure`, `avg_step_length_over_time`) przy jednoczesnym zachowaniu dokładnej, surowej wartości pomiaru w tooltipie (także po downsamplingu LTTB do 500 pkt i podczas animacji Vico `withY`). Serie kumulatywne oraz sumy dzienne w `OverallStatsScreen` pozostają bez wygładzania.
+- Wyrównanie wspólnej siatki osi X (`ChartSeriesProcessor.buildCompareSeries`) i dwukolorowy resolver tooltipu (`resolveCompareTooltipRows`) dla ekranu porównania dwóch aktywności (`ActivityCompareScreen`), dzięki czemu tooltip zawsze wyświetla dokładne surowe wartości obu porównywanych treningów w przypisanych kolorach (niebieski / pomarańczowy), również dla długich treningów `> 500` pkt oraz z czytelnym `--` gdy jedna sesja zakończyła się wcześniej lub miała lukę odczytu.
+- Blokada poziomego przesuwania wykresów prawo-lewo w domyślnym widoku (`zoom = 1x`) na wszystkich 3 ekranach z wykresami (`ActivityDetailScreen`, `ActivityCompareScreen`, `OverallStatsScreen`): funkcja `computeLockedDefaultSpacingDp` uwzględniająca `fontScale`, rezerwę osi Y i `addExtremeLabelPadding` z Vico `HorizontalAxis`, `getXStep = { 1f }` oraz dokładne metadane `ChartSeriesMeta(xSpan, pointCount)` / `chartDaySpan` — płynne przesuwanie palcem po tooltipie bez dryfu wykresu oraz natychmiastowe odblokowanie przewijania poziomego po `pinch-to-zoom > 1x`.
+- Pełna obsługa obrotu ekranu (`Portrait` <-> `Landscape`) oraz zmiany szerokości okna / zakresu danych na ekranach wykresów: reset stanu zoom/scroll przez `key(orientation, maxWidth, effectiveSteps)`, responsywna wysokość wykresu w poziomie (`180.dp` / `220.dp`) oraz zachowanie stanu sekcji/mapy w `rememberSaveable`.
+- Nowe testy jednostkowe i Compose UI (`ChartSeriesProcessorAndLayoutTest`, `CommonChartSectionUiTest`, rozszerzone `DownsamplingLttbTest` i `SessionRepositoryTest` — `259/259` zielonych: `193` `:mobile`, `66` `:wear`).
+
+### Zmieniono
+- Podniesiono wersję aplikacji w `gradle.properties` do `0.6.0` (`APP_BASE_VERSION_CODE=7`: `:mobile = 10007`, `:wear = 20007`).
+- Ujednolicono formatowanie liczb w osiach i tooltipach wykresów (`#,##0.##` / `#,##0.#` z wiodącym zerem dla wartości `< 1`, np. `0.78 m`) oraz przywrócono adaptacyjne rozmieszczanie etykiet dat w `OverallStatsScreen`.
+
+### Naprawiono
+- Usunięto podwójne wygładzanie w `SessionRepository` (`SMA-60` dla `kalorie_min` i `SMA-3` dla `avg_step_length_over_time`), które wcześniej nadpisywało surowe pomiary przekazywane do tooltipu.
+- Naprawiono wyświetlanie 1-punktowych serii sensorów (przekazywanie `pointCountOverride` i bezpieczny zakres osi X przy `minX == maxX`) oraz wyeliminowano generowanie pustych kontenerów wykresów dla serii z samymi wartościami `null` w `ActivityCompareScreen`.
+
 ## [0.5.0] - 2026-12-30
 
 ### Dodano
