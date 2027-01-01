@@ -112,9 +112,9 @@ class DatabaseIndexMigrationTest {
         rawDb.version = 25
         bootstrapDb.close()
 
-        // 2. Re-open with Room v27 + MIGRATION_25_26 + MIGRATION_26_27 -> triggers real migration + Room schema validation
+        // 2. Re-open with Room v28 + MIGRATION_25_26..27_28 -> triggers real migration + Room schema validation
         val migratedDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_25_26, AppDatabase.MIGRATION_26_27)
+            .addMigrations(AppDatabase.MIGRATION_25_26, AppDatabase.MIGRATION_26_27, AppDatabase.MIGRATION_27_28)
             .allowMainThreadQueries()
             .build()
 

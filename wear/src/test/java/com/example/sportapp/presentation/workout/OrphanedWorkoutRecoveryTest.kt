@@ -366,4 +366,60 @@ class OrphanedWorkoutRecoveryTest {
         assertFalse(fakeSessionStorage.readSession().hasActiveWorkout)
         coVerify(exactly = 1) { dataLayerManager.syncAll() }
     }
+
+    @Test
+    fun `indoor orphaned workout recovery uses workout isIndoor snapshot even when definition was deleted`() = runBlocking {
+        val indoorId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "DeletedIndoorBoulder",
+                baseType = "Bouldering",
+                startTime = 1_700_400_000_000L,
+                durationFormatted = "00:25",
+                durationSeconds = 25L,
+                isIndoor = true,
+                isFinished = false,
+                isSynced = false
+            )
+        )
+        val alts = listOf(0.0, 0.0, 0.0, 0.0, 0.7, 1.4, 2.2, 2.9, 2.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        db.workoutDao().insertPoints(
+            alts.mapIndexed { idx, alt ->
+                WorkoutPointEntity(
+                    workoutId = indoorId,
+                    time = String.format(Locale.US, "00:00:%02d", idx + 1),
+                    latitude = null,
+                    longitude = null,
+                    bpm = 130,
+                    steps = null,
+                    stepsMin = null,
+                    distanceSteps = null,
+                    distanceGps = null,
+                    speedGps = null,
+                    speedSteps = null,
+                    altitude = alt,
+                    totalAscent = 0.0,
+                    totalDescent = 0.0,
+                    calorieMin = 6.0,
+                    calorieSum = 1.0,
+                    pressure = null
+                )
+            }
+        )
+
+        val manager = OrphanedWorkoutRecoveryManager(
+            workoutDao = db.workoutDao(),
+            workoutDefinitionDao = db.workoutDefinitionDao(),
+            activeSessionStorage = fakeSessionStorage,
+            dataLayerManager = dataLayerManager,
+            isServiceRunningProvider = { false }
+        )
+
+        val outcome = manager.inspectAndRecover(nowMillis = 1_700_410_000_000L)
+        assertTrue(outcome is RecoveryOutcome.Recovered)
+        val finalized = db.workoutDao().getWorkoutById(indoorId)!!
+        assertTrue(finalized.isFinished)
+        assertTrue(finalized.isIndoor)
+        assertTrue("Expected indoor recovered ascent >= 2.5m, got ${finalized.totalAscent}", (finalized.totalAscent ?: 0.0) >= 2.5)
+        assertTrue("Expected indoor recovered descent >= 2.5m, got ${finalized.totalDescent}", (finalized.totalDescent ?: 0.0) >= 2.5)
+    }
 }

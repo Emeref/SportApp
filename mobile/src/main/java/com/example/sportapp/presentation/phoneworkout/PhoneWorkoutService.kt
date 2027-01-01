@@ -302,6 +302,7 @@ class PhoneWorkoutService : Service(), SensorEventListener {
                 durationFormatted = "00:00:00",
                 durationSeconds = 0L,
                 autoLapDistance = definition.autoLapDistance,
+                isIndoor = definition.isIndoor,
                 isSynced = false,
                 isFinished = false
             )
@@ -319,11 +320,17 @@ class PhoneWorkoutService : Service(), SensorEventListener {
             }
 
             val elevationSource = when {
-                hardwarePlan.useBarometer -> ElevationSource.BAROMETER
+                hardwarePlan.useBarometerForAltitude -> ElevationSource.BAROMETER
                 hardwarePlan.useGpsForAltitude -> ElevationSource.GPS
                 else -> ElevationSource.NONE
             }
-            altitudeManager.reset(hasBarometer = hardwarePlan.useBarometer)
+            val useRelativeBarometer = hardwarePlan.useBarometerForAltitude &&
+                (definition.isIndoor || !hardwarePlan.useGpsForAltitude)
+            altitudeManager.reset(
+                hasBarometer = hardwarePlan.useBarometerForAltitude,
+                relativeBarometerMode = useRelativeBarometer,
+                initialReferenceAltitude = 0.0
+            )
 
             currentDefinition = definition
             currentWorkout = savedWorkout
@@ -354,7 +361,8 @@ class PhoneWorkoutService : Service(), SensorEventListener {
                 healthData = settings.healthData,
                 sensorConfigs = definition.sensors,
                 baseType = definition.baseType,
-                elevationSource = elevationSource
+                elevationSource = elevationSource,
+                isIndoor = definition.isIndoor
             )
 
             val startPaused = pendingPauseRequested
@@ -463,7 +471,7 @@ class PhoneWorkoutService : Service(), SensorEventListener {
         }
         val distanceGps: Float? = if (plan.useGpsTrack) totalDistanceGpsMeters else null
         val steps: Int? = if (plan.useStepCounter) currentSessionSteps else null
-        val altitudeMeters: Double? = if (plan.useBarometer || plan.useGpsForAltitude) {
+        val altitudeMeters: Double? = if (plan.useBarometerForAltitude || plan.useGpsForAltitude) {
             altitudeManager.currentAltitude
         } else {
             null
@@ -593,7 +601,7 @@ class PhoneWorkoutService : Service(), SensorEventListener {
         val plan = currentHardwarePlan
         if (plan != null) {
             registerHardwareSensors(plan)
-            if (plan.useGpsTrack || (plan.useGpsForAltitude && (!plan.useBarometer || !altitudeManager.isCalibrated()))) {
+            if (plan.useGpsTrack || (plan.useGpsForAltitude && !altitudeManager.isRelativeMode() && (!plan.useBarometerForAltitude || !altitudeManager.isCalibrated()))) {
                 startGpsUpdates()
             }
         }
@@ -628,7 +636,9 @@ class PhoneWorkoutService : Service(), SensorEventListener {
                 unregisterHardwareSensors()
                 registerHardwareSensors(updatedPlan)
             }
-            if (updatedPlan.needsGps && !isGpsTrackingActive) {
+            val shouldRunGps = updatedPlan.useGpsTrack ||
+                (updatedPlan.useGpsForAltitude && !altitudeManager.isRelativeMode() && (!updatedPlan.useBarometerForAltitude || !altitudeManager.isCalibrated()))
+            if (shouldRunGps && !isGpsTrackingActive) {
                 startGpsUpdates()
             }
         }
@@ -793,7 +803,8 @@ class PhoneWorkoutService : Service(), SensorEventListener {
                     status = sessionStatus.name,
                     elapsedSeconds = elapsedSeconds,
                     lastCheckpointMillis = System.currentTimeMillis(),
-                    autoLapDistance = definition.autoLapDistance
+                    autoLapDistance = definition.autoLapDistance,
+                    isIndoor = definition.isIndoor
                 )
             )
         } catch (e: CancellationException) {
@@ -829,7 +840,9 @@ class PhoneWorkoutService : Service(), SensorEventListener {
                 val hpa = event.values[0]
                 if (hpa.isFinite() && hpa > 0f) {
                     latestPressureHpa = hpa.toDouble()
-                    altitudeManager.processPressure(hpa)
+                    if (currentHardwarePlan?.useBarometerForAltitude == true) {
+                        altitudeManager.processPressure(hpa)
+                    }
                 }
             }
             Sensor.TYPE_STEP_COUNTER -> {
@@ -951,7 +964,11 @@ class PhoneWorkoutService : Service(), SensorEventListener {
                             longitude = location.longitude,
                             timestamp = location.time.takeIf { it > 0L } ?: System.currentTimeMillis(),
                             bearing = if (location.hasBearing()) location.bearing else null,
-                            altitude = altitudeManager.currentAltitude ?: if (location.hasAltitude()) location.altitude else null,
+                            altitude = (if (plan.useBarometerForAltitude || plan.useGpsForAltitude) {
+                                altitudeManager.currentAltitude
+                            } else {
+                                null
+                            }) ?: if (location.hasAltitude()) location.altitude else null,
                             accuracy = if (location.hasAccuracy()) location.accuracy else null
                         )
                     )

@@ -3,6 +3,7 @@ package com.example.sportapp.presentation.phoneworkout
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -27,7 +28,8 @@ data class PersistedPhoneSession(
     val status: String = "IDLE",
     val elapsedSeconds: Long = 0L,
     val lastCheckpointMillis: Long = 0L,
-    val autoLapDistance: Double? = null
+    val autoLapDistance: Double? = null,
+    val isIndoor: Boolean = false
 ) {
     val hasActiveSession: Boolean get() = workoutId > 0L && startTime > 0L && status != "IDLE"
 }
@@ -50,6 +52,7 @@ class PhoneActiveSessionStore @Inject constructor(
         private val KEY_ELAPSED_SECONDS = longPreferencesKey("elapsed_seconds")
         private val KEY_LAST_CHECKPOINT = longPreferencesKey("last_checkpoint")
         private val KEY_AUTO_LAP_DISTANCE = doublePreferencesKey("auto_lap_distance")
+        private val KEY_IS_INDOOR = booleanPreferencesKey("is_indoor")
         private val KEY_PENDING_SUMMARY_IDS = stringSetPreferencesKey("pending_summary_workout_ids")
     }
 
@@ -68,6 +71,7 @@ class PhoneActiveSessionStore @Inject constructor(
             } else {
                 prefs.remove(KEY_AUTO_LAP_DISTANCE)
             }
+            prefs[KEY_IS_INDOOR] = session.isIndoor
         }
     }
 
@@ -82,7 +86,8 @@ class PhoneActiveSessionStore @Inject constructor(
             status = prefs[KEY_STATUS] ?: "IDLE",
             elapsedSeconds = prefs[KEY_ELAPSED_SECONDS] ?: 0L,
             lastCheckpointMillis = prefs[KEY_LAST_CHECKPOINT] ?: 0L,
-            autoLapDistance = prefs[KEY_AUTO_LAP_DISTANCE]
+            autoLapDistance = prefs[KEY_AUTO_LAP_DISTANCE],
+            isIndoor = prefs[KEY_IS_INDOOR] ?: false
         )
     }
 
@@ -97,6 +102,7 @@ class PhoneActiveSessionStore @Inject constructor(
             prefs.remove(KEY_ELAPSED_SECONDS)
             prefs.remove(KEY_LAST_CHECKPOINT)
             prefs.remove(KEY_AUTO_LAP_DISTANCE)
+            prefs.remove(KEY_IS_INDOOR)
         }
     }
 

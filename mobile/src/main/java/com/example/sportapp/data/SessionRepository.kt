@@ -44,7 +44,11 @@ class SessionRepository @Inject constructor(
         var totalDistanceGps = 0.0
         var totalDistanceSteps = 0.0
         var maxSteps = 0
-        val elevationStats = ElevationProcessor.processPoints(points, baseType = workout.baseType)
+        val elevationStats = ElevationProcessor.processPoints(
+            points = points,
+            baseType = workout.baseType,
+            isIndoor = workout.isIndoor
+        )
 
         points.forEach { point ->
             times.add(point.time)

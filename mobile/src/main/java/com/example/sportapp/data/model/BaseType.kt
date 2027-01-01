@@ -41,4 +41,24 @@ object BaseType {
     const val SKATING = "Skating"
     const val ICE_SKATING = "IceSkating"
     const val OTHER = "Other"
+
+    val DEFAULT_INDOOR_BASE_TYPES: Set<String> = setOf(
+        BOULDERING,
+        TREADMILL_RUNNING,
+        STAIR_CLIMBING_MACHINE,
+        CYCLING_STATIONARY,
+        ELLIPTICAL,
+        ROWING_MACHINE,
+        STRENGTH_TRAINING,
+        CALISTHENICS,
+        YOGA,
+        PILATES,
+        AEROBICS,
+        DANCING,
+        SWIMMING_POOL,
+        SQUASH,
+        MARTIAL_ARTS
+    )
+
+    fun isDefaultIndoor(baseType: String): Boolean = baseType in DEFAULT_INDOOR_BASE_TYPES
 }

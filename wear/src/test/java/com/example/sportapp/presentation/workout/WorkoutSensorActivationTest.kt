@@ -448,4 +448,62 @@ class WorkoutSensorActivationTest {
         assertTrue(summary.contains(TextsWearPL.SUMMARY_CALORIES to "4 kcal"))
         assertFalse(summary.any { it.first == TextsWearPL.SUMMARY_DISTANCE })
     }
+
+    @Test
+    fun `indoor WorkoutDefinition with altitude disables calibration GPS, skips location permission, and formats -0_1m without minus sign`() {
+        val indoorBoulder = WorkoutDefinition(
+            id = 6L,
+            name = "Wspinaczka",
+            iconName = "Terrain",
+            sensors = listOf(
+                SensorConfig(WorkoutSensor.HEART_RATE.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.ALTITUDE.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.TOTAL_ASCENT.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.TOTAL_DESCENT.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.MAP.id, isVisible = false, isRecording = false)
+            ),
+            baseType = "Bouldering",
+            isIndoor = true
+        )
+        val hw = WorkoutHardwarePlanner.resolve(indoorBoulder)
+        assertTrue(hw.heartRate)
+        assertTrue(hw.pressure)
+        assertFalse("Indoor altitude-only sport must not start GPS", hw.gps)
+        assertFalse(hw.gpsOnlyForAltitudeCalibration)
+
+        val perms = com.example.sportapp.presentation.permissions.WorkoutPermissionManager.requiredPermissions(indoorBoulder)
+        assertFalse("Indoor altitude-only sport must not require ACCESS_FINE_LOCATION", perms.contains(android.Manifest.permission.ACCESS_FINE_LOCATION))
+
+        // Gdy użytkownik świadomie włączy mapę w sporcie halowym -> GPS aktywny dla mapy, ale nie jako calibration-only
+        val indoorWithMap = indoorBoulder.copy(
+            sensors = indoorBoulder.sensors.map {
+                if (it.sensorId == WorkoutSensor.MAP.id) it.copy(isRecording = true) else it
+            }
+        )
+        val hwMap = WorkoutHardwarePlanner.resolve(indoorWithMap)
+        assertTrue(hwMap.gps)
+        assertFalse(hwMap.gpsOnlyForAltitudeCalibration)
+
+        // Brak kosmetycznego "-0 m" w LiveMetricsCodec dla małych ujemnych odchyleń wokół 0.0 m
+        val nearZeroPoint = WorkoutPointEntity(
+            workoutId = 1L,
+            time = "00:00:05",
+            latitude = null,
+            longitude = null,
+            bpm = 110,
+            steps = null,
+            stepsMin = null,
+            distanceSteps = null,
+            distanceGps = null,
+            speedGps = null,
+            speedSteps = null,
+            altitude = -0.1,
+            totalAscent = 0.0,
+            totalDescent = 0.0,
+            calorieMin = 4.0,
+            calorieSum = 1.0
+        )
+        val metrics = LiveMetricsCodec.buildMetricsMap(nearZeroPoint)
+        assertEquals("0 m", metrics[WorkoutSensor.ALTITUDE.id])
+    }
 }

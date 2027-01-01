@@ -173,6 +173,7 @@ interface WorkoutDao {
                 autoLapDistance = incoming.autoLapDistance ?: existing.autoLapDistance,
                 hcSessionId = existing.hcSessionId ?: incoming.hcSessionId,
                 isExportedToStrava = existing.isExportedToStrava || incoming.isExportedToStrava,
+                isIndoor = incoming.isIndoor || existing.isIndoor,
                 isSynced = true
             )
             // Pure SQL UPDATE avoids ON DELETE CASCADE on workout_laps

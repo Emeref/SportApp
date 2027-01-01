@@ -29,22 +29,28 @@ data class ElevationBatchResult(
 /**
  * Deterministyczny silnik filtracji wysokości i zliczania przewyższeń (`totalAscent`/`totalDescent`).
  *
- * Pipeline:
+ * Pipeline outdoor (`isIndoor == false` lub źródło `GPS`):
  * 1. Filtr medianowy (okno 5 próbek) — eliminuje pojedyncze piki wiatru i ruchu ręki.
  * 2. Ograniczenie fizycznej prędkości pionowej (`<= 2.5 m/s`, lub `<= 5.0 m/s` dla narciarstwa).
  * 3. Filtr EMA o stałej czasowej `tau ≈ 4.48 s` (dla próbkowania 1 Hz daje dokładnie `alpha = 0.20`).
  * 4. Bramkowanie postoju (dla sportów lokomocyjnych; wyłączone dla sportów pionowych jak wspinaczka/schody)
- *    z cichym przekotwiczeniem odniesienia po `>= 10 s` postoju, aby dryft ciśnienia nie generował fałszywych przewyższeń.
+ *    z cichym przekotwiczeniem odniesienia po `>= 10 s` postoju.
  * 5. Histereza (`3.0 m` barometr / `5.0 m` GPS).
+ *
+ * Pipeline halowy barometryczny (`isIndoor == true && source == BAROMETER`):
+ * `Median(3)`, szybkie `EMA (tau = 1.0 s)`, asymetryczny limit `+3.0 / -6.0 m/s` (odpadnięcia/zeskoki),
+ * histereza `1.5 m` i wyłączone bramkowanie postoju.
  */
 class ElevationProcessor(
     private val source: ElevationSource = ElevationSource.BAROMETER,
     baseType: String = "Other",
-    private val medianWindowSize: Int = DEFAULT_MEDIAN_WINDOW_SIZE,
-    private val emaTimeConstantSeconds: Double = DEFAULT_EMA_TAU_SECONDS,
-    private val hysteresisThresholdMeters: Double = defaultThresholdFor(source),
-    private val maxVerticalSpeedMps: Double = defaultMaxVerticalSpeedFor(baseType),
-    private val stationaryGatingEnabled: Boolean = isStationaryGatingEnabledFor(baseType),
+    isIndoor: Boolean = false,
+    private val medianWindowSize: Int = defaultMedianWindowSizeFor(source, isIndoor),
+    private val emaTimeConstantSeconds: Double = defaultEmaTauSecondsFor(source, isIndoor),
+    private val hysteresisThresholdMeters: Double = defaultThresholdFor(source, isIndoor),
+    private val maxAscentSpeedMps: Double = defaultMaxAscentSpeedFor(baseType, source, isIndoor),
+    private val maxDescentSpeedMps: Double = defaultMaxDescentSpeedFor(baseType, source, isIndoor),
+    private val stationaryGatingEnabled: Boolean = isStationaryGatingEnabledFor(baseType, source, isIndoor),
     private val stationaryReanchorSeconds: Double = DEFAULT_STATIONARY_REANCHOR_SECONDS
 ) {
     private enum class Trend {
@@ -99,17 +105,19 @@ class ElevationProcessor(
         // 2. Ograniczenie fizycznej prędkości pionowej (względem poprzedniej przefiltrowanej mediany,
         //    a nie opóźnionego EMA — dzięki temu stałe podejście 1 m/s nie jest sztucznie przycinane!)
         val prevClamped = lastClampedAltitude
-        val maxDelta = maxVerticalSpeedMps * safeDt.coerceAtLeast(0.1)
+        val effectiveDt = safeDt.coerceAtLeast(0.1)
+        val maxUpDelta = maxAscentSpeedMps * effectiveDt
+        val maxDownDelta = maxDescentSpeedMps * effectiveDt
         val clamped = if (prevClamped == null) {
             medianAlt
         } else {
-            medianAlt.coerceIn(prevClamped - maxDelta, prevClamped + maxDelta)
+            medianAlt.coerceIn(prevClamped - maxDownDelta, prevClamped + maxUpDelta)
         }
         lastClampedAltitude = clamped
 
         // 3. Time-aware EMA
         val prevEma = emaAltitude
-        val smoothed = if (prevEma == null) {
+        val smoothed = if (prevEma == null || emaTimeConstantSeconds <= 0.0) {
             clamped
         } else {
             val alpha = (1.0 - exp(-safeDt / emaTimeConstantSeconds)).coerceIn(0.05, 1.0)
@@ -232,11 +240,15 @@ class ElevationProcessor(
 
     companion object {
         const val DEFAULT_MEDIAN_WINDOW_SIZE = 5
+        const val INDOOR_MEDIAN_WINDOW_SIZE = 3
         const val WARMUP_SAMPLES = 3
         // tau = -1 / ln(1 - 0.20) => przy dt = 1 s daje dokładnie alpha = 0.20
         const val DEFAULT_EMA_TAU_SECONDS = 4.481420117724551
+        const val INDOOR_EMA_TAU_SECONDS = 1.0
         const val DEFAULT_MAX_VERTICAL_SPEED_MPS = 2.5
         const val FAST_DESCENT_MAX_VERTICAL_SPEED_MPS = 5.0
+        const val INDOOR_MAX_ASCENT_SPEED_MPS = 3.0
+        const val INDOOR_MAX_DESCENT_SPEED_MPS = 6.0
         const val DEFAULT_STATIONARY_REANCHOR_SECONDS = 10.0
         const val MOVING_SPEED_THRESHOLD_KMH = 0.5
         const val MOVING_DISTANCE_DELTA_METERS = 3.0
@@ -253,17 +265,48 @@ class ElevationProcessor(
             "Snowboarding"
         )
 
-        fun defaultThresholdFor(source: ElevationSource): Double = when (source) {
-            ElevationSource.GPS -> AppConstants.ELEVATION_THRESHOLD_GPS
-            ElevationSource.BAROMETER, ElevationSource.NONE -> AppConstants.ELEVATION_THRESHOLD_BAROMETER
+        private fun isIndoorBarometer(source: ElevationSource, isIndoor: Boolean): Boolean =
+            isIndoor && source == ElevationSource.BAROMETER
+
+        fun defaultMedianWindowSizeFor(source: ElevationSource, isIndoor: Boolean = false): Int =
+            if (isIndoorBarometer(source, isIndoor)) INDOOR_MEDIAN_WINDOW_SIZE
+            else DEFAULT_MEDIAN_WINDOW_SIZE
+
+        fun defaultEmaTauSecondsFor(source: ElevationSource, isIndoor: Boolean = false): Double =
+            if (isIndoorBarometer(source, isIndoor)) INDOOR_EMA_TAU_SECONDS
+            else DEFAULT_EMA_TAU_SECONDS
+
+        fun defaultThresholdFor(source: ElevationSource, isIndoor: Boolean = false): Double = when {
+            source == ElevationSource.GPS -> AppConstants.ELEVATION_THRESHOLD_GPS
+            isIndoorBarometer(source, isIndoor) -> AppConstants.ELEVATION_THRESHOLD_INDOOR_BAROMETER
+            else -> AppConstants.ELEVATION_THRESHOLD_BAROMETER
         }
 
-        fun defaultMaxVerticalSpeedFor(baseType: String): Double =
-            if (baseType in FAST_VERTICAL_BASE_TYPES) FAST_DESCENT_MAX_VERTICAL_SPEED_MPS
-            else DEFAULT_MAX_VERTICAL_SPEED_MPS
+        fun defaultMaxAscentSpeedFor(
+            baseType: String,
+            source: ElevationSource = ElevationSource.BAROMETER,
+            isIndoor: Boolean = false
+        ): Double = when {
+            isIndoorBarometer(source, isIndoor) -> INDOOR_MAX_ASCENT_SPEED_MPS
+            baseType in FAST_VERTICAL_BASE_TYPES -> FAST_DESCENT_MAX_VERTICAL_SPEED_MPS
+            else -> DEFAULT_MAX_VERTICAL_SPEED_MPS
+        }
 
-        fun isStationaryGatingEnabledFor(baseType: String): Boolean =
-            baseType !in VERTICAL_BASE_TYPES
+        fun defaultMaxDescentSpeedFor(
+            baseType: String,
+            source: ElevationSource = ElevationSource.BAROMETER,
+            isIndoor: Boolean = false
+        ): Double = when {
+            isIndoorBarometer(source, isIndoor) -> INDOOR_MAX_DESCENT_SPEED_MPS
+            baseType in FAST_VERTICAL_BASE_TYPES -> FAST_DESCENT_MAX_VERTICAL_SPEED_MPS
+            else -> DEFAULT_MAX_VERTICAL_SPEED_MPS
+        }
+
+        fun isStationaryGatingEnabledFor(
+            baseType: String,
+            source: ElevationSource = ElevationSource.BAROMETER,
+            isIndoor: Boolean = false
+        ): Boolean = !isIndoorBarometer(source, isIndoor) && baseType !in VERTICAL_BASE_TYPES
 
         fun inferMoving(
             speedGpsKmh: Double?,
@@ -283,10 +326,15 @@ class ElevationProcessor(
             return false
         }
 
-        fun inferSourceFromPoints(points: List<WorkoutPointEntity>): ElevationSource {
+        fun inferSourceFromPoints(
+            points: List<WorkoutPointEntity>,
+            isIndoor: Boolean = false
+        ): ElevationSource {
             return if (points.any { it.pressure != null && it.pressure > 0.0 }) {
                 ElevationSource.BAROMETER
-            } else if (points.any { it.altitude != null }) {
+            } else if (isIndoor && points.any { it.altitude != null && it.altitude.isFinite() }) {
+                ElevationSource.BAROMETER
+            } else if (points.any { it.altitude != null && it.altitude.isFinite() }) {
                 ElevationSource.GPS
             } else {
                 ElevationSource.NONE
@@ -296,12 +344,14 @@ class ElevationProcessor(
         fun processPoints(
             points: List<WorkoutPointEntity>,
             baseType: String = "Other",
-            sourceOverride: ElevationSource? = null
+            sourceOverride: ElevationSource? = null,
+            isIndoor: Boolean = false
         ): ElevationBatchResult {
-            val resolvedSource = sourceOverride ?: inferSourceFromPoints(points)
+            val resolvedSource = sourceOverride ?: inferSourceFromPoints(points, isIndoor = isIndoor)
             val processor = ElevationProcessor(
                 source = resolvedSource,
-                baseType = baseType
+                baseType = baseType,
+                isIndoor = isIndoor
             )
             var minAlt: Double? = null
             var maxAlt: Double? = null

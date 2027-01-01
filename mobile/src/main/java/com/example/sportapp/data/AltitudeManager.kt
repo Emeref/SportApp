@@ -18,6 +18,8 @@ import kotlin.math.pow
 class AltitudeManager @Inject constructor() {
 
     private var hasBarometer: Boolean = true
+    private var relativeBarometerMode: Boolean = false
+    private var initialReferenceAltitude: Double = 0.0
     private var initialOffset: Double? = null
     private var lastBarometricAltitude: Double? = null
     private var lastGpsAltitude: Double? = null
@@ -78,6 +80,12 @@ class AltitudeManager @Inject constructor() {
         isMsl: Boolean? = null
     ): Double? {
         if (!gpsAltitude.isFinite()) return currentAltitude
+
+        // W trybie względnego barometru (sport halowy lub brak uprawnień lokalizacji)
+        // całkowicie blokujemy kalibrację i kompensację dryftu z GPS (brak skoków +140 m i dryftu +1.2 m/min).
+        if (hasBarometer && relativeBarometerMode) {
+            return currentAltitude
+        }
 
         if (verticalAccuracyMeters != null && (!verticalAccuracyMeters.isFinite() || verticalAccuracyMeters <= 0f)) {
             return currentAltitude
@@ -168,6 +176,7 @@ class AltitudeManager @Inject constructor() {
 
     @Synchronized
     fun processPressure(pressure: Float): Double? {
+        if (!hasBarometer) return currentAltitude
         if (!pressure.isFinite() || pressure <= 0f) return currentAltitude
 
         if (pressureWindow.size >= PRESSURE_MEDIAN_WINDOW) {
@@ -179,7 +188,13 @@ class AltitudeManager @Inject constructor() {
         val rawAltitude = pressureToAltitudeMeters(filteredPressure)
         lastBarometricAltitude = rawAltitude
 
-        val offset = initialOffset ?: return null
+        val offset = initialOffset ?: if (relativeBarometerMode) {
+            val relativeOffset = initialReferenceAltitude - rawAltitude
+            initialOffset = relativeOffset
+            relativeOffset
+        } else {
+            return null
+        }
         val calibrated = offset + rawAltitude
         currentAltitude = calibrated
         activeSource = ElevationSource.BAROMETER
@@ -192,8 +207,14 @@ class AltitudeManager @Inject constructor() {
     }
 
     @Synchronized
-    fun reset(hasBarometer: Boolean = true) {
+    fun reset(
+        hasBarometer: Boolean = true,
+        relativeBarometerMode: Boolean = false,
+        initialReferenceAltitude: Double = 0.0
+    ) {
         this.hasBarometer = hasBarometer
+        this.relativeBarometerMode = hasBarometer && relativeBarometerMode
+        this.initialReferenceAltitude = if (initialReferenceAltitude.isFinite()) initialReferenceAltitude else 0.0
         initialOffset = null
         lastBarometricAltitude = null
         lastGpsAltitude = null
@@ -206,6 +227,9 @@ class AltitudeManager @Inject constructor() {
         currentAltitude = null
         activeSource = if (hasBarometer) ElevationSource.NONE else ElevationSource.GPS
     }
+
+    @Synchronized
+    fun isRelativeMode(): Boolean = relativeBarometerMode
 
     @Synchronized
     fun isCalibrated(): Boolean = if (hasBarometer) initialOffset != null else lastGpsAltitude != null

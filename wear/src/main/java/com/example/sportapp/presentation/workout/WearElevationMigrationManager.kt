@@ -77,15 +77,16 @@ class WearElevationMigrationManager internal constructor(
         if (currentVersion >= TARGET_MIGRATION_VERSION) {
             return@withLock null
         }
+        val onlyIndoor = currentVersion >= 1
 
-        val report = withContext(Dispatchers.IO) { executeMigration() }
+        val report = withContext(Dispatchers.IO) { executeMigration(onlyIndoor = onlyIndoor) }
         if (report != null) {
             settingsManager.setElevationMigrationVersion(TARGET_MIGRATION_VERSION)
         }
         report
     }
 
-    private suspend fun executeMigration(): WearElevationMigrationReport? {
+    private suspend fun executeMigration(onlyIndoor: Boolean): WearElevationMigrationReport? {
         val workouts = workoutDao.getAllFinishedWorkoutsOnce()
         if (workouts.isEmpty()) {
             return WearElevationMigrationReport(
@@ -96,7 +97,18 @@ class WearElevationMigrationManager internal constructor(
             )
         }
 
-        val backupResult = createPreMigrationBackup(workouts)
+        val candidateWorkouts = if (onlyIndoor) workouts.filter { it.isIndoor } else workouts
+        val preFilteredOutCount = workouts.size - candidateWorkouts.size
+        if (candidateWorkouts.isEmpty()) {
+            return WearElevationMigrationReport(
+                recalculatedCount = 0,
+                skippedCount = workouts.size,
+                failedWorkoutIds = emptyList(),
+                backupFilePath = null
+            )
+        }
+
+        val backupResult = createPreMigrationBackup(candidateWorkouts)
         if (backupResult == null) {
             Log.e(TAG, "Aborting Wear elevation migration: unable to write backup file")
             return null
@@ -113,10 +125,10 @@ class WearElevationMigrationManager internal constructor(
         }
 
         var recalculatedCount = 0
-        var skippedCount = workouts.size - eligibleIds.size
+        var skippedCount = preFilteredOutCount + (candidateWorkouts.size - eligibleIds.size)
         val failedIds = mutableListOf<Long>()
 
-        for (listedWorkout in workouts) {
+        for (listedWorkout in candidateWorkouts) {
             if (listedWorkout.id !in eligibleIds) continue
 
             val originalWorkout = workoutDao.getWorkoutById(listedWorkout.id) ?: continue
@@ -250,7 +262,8 @@ class WearElevationMigrationManager internal constructor(
     ): Pair<WorkoutEntity, List<WorkoutPointEntity>> {
         val series = ElevationProcessor.processPoints(
             points = originalPoints,
-            baseType = originalWorkout.baseType
+            baseType = originalWorkout.baseType,
+            isIndoor = originalWorkout.isIndoor
         )
         if (!series.totalAscent.isFinite() || series.totalAscent < 0.0 ||
             !series.totalDescent.isFinite() || series.totalDescent < 0.0
@@ -306,7 +319,7 @@ class WearElevationMigrationManager internal constructor(
 
     companion object {
         private const val TAG = "WearElevationMigration"
-        const val TARGET_MIGRATION_VERSION = 1
+        const val TARGET_MIGRATION_VERSION = 2
         const val BACKUP_DIR_NAME = "elevation_migration_backup"
         private const val FLOAT_TOLERANCE_M = 0.05
 

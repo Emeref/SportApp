@@ -81,7 +81,7 @@ class DatabaseIndexMigrationTest {
         bootstrapDb.close()
 
         val migratedDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_24_25)
+            .addMigrations(AppDatabase.MIGRATION_24_25, AppDatabase.MIGRATION_25_26)
             .allowMainThreadQueries()
             .build()
 

@@ -913,4 +913,179 @@ class PhoneWorkoutTest {
         val json = Gson().toJson(dto)
         assertTrue(json.contains("\"activityName\":\"Running\""))
     }
+
+    @Test
+    fun `indoor phone bouldering disables GPS altitude calibration, suppresses location warning, and normalizes near-zero negative altitude`() = runBlocking {
+        val indoorBoulder = WorkoutDefinition(
+            id = 30L,
+            name = "Wspinaczka ",
+            iconName = "Terrain",
+            sensors = listOf(
+                SensorConfig(WorkoutSensor.ALTITUDE.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.TOTAL_ASCENT.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.TOTAL_DESCENT.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.CALORIES_SUM.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.MAP.id, isVisible = false, isRecording = false)
+            ),
+            baseType = BaseType.BOULDERING,
+            isIndoor = true
+        )
+
+        val capsFull = PhoneSensorCapabilities(
+            hasGpsHardware = true,
+            hasLocationPermission = true,
+            hasBarometer = true,
+            hasStepCounter = true,
+            hasActivityRecognitionPermission = true
+        )
+        val planFull = PhoneSensorCapabilityResolver.resolveHardwarePlan(indoorBoulder, capsFull)
+        assertTrue(planFull.useBarometer)
+        assertFalse("Indoor sport with altitude must not start GPS for altitude", planFull.useGpsForAltitude)
+        assertFalse(planFull.needsGps)
+        assertFalse(planFull.needsLocationPermissionWarning)
+
+        // Nawet przy odmowie lokalizacji i braku barometru sport halowy bez mapy nie ostrzega o GPS
+        val capsNoPermNoBaro = capsFull.copy(hasLocationPermission = false, hasBarometer = false)
+        val planNoBaro = PhoneSensorCapabilityResolver.resolveHardwarePlan(indoorBoulder, capsNoPermNoBaro)
+        assertFalse(planNoBaro.useBarometer)
+        assertFalse(planNoBaro.useGpsForAltitude)
+        assertFalse(planNoBaro.needsLocationPermissionWarning)
+
+        // PhoneWorkoutLogger w trybie halowym normalizuje -0.1 m -> "0 m" i zalicza 2.8m bouldery
+        val workoutId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Wspinaczka ",
+                baseType = BaseType.BOULDERING,
+                startTime = 1_704_700_000_000L,
+                durationFormatted = "00:00:00",
+                durationSeconds = 0L,
+                isIndoor = true,
+                isFinished = false
+            )
+        )
+        val logger = PhoneWorkoutLogger(
+            workoutDao = db.workoutDao(),
+            workoutId = workoutId,
+            sessionStartTime = 1_704_700_000_000L,
+            healthData = HealthData(weight = 75.0),
+            sensorConfigs = indoorBoulder.sensors,
+            baseType = BaseType.BOULDERING,
+            elevationSource = ElevationSource.BAROMETER,
+            isIndoor = true
+        )
+        val tick0 = logger.logSecond(durationSeconds = 1L, altitudeMeters = -0.1, calorieSum = 0.1)
+        assertEquals("0 m", tick0.liveMetricsMap[WorkoutSensor.ALTITUDE.id])
+
+        val alts = listOf(0.0, 0.0, 0.0, 0.7, 1.4, 2.1, 2.9, 2.9, 0.0, 0.0, 0.0, 0.0, 0.0)
+        alts.forEachIndexed { idx, alt ->
+            logger.logSecond(durationSeconds = (idx + 2).toLong(), altitudeMeters = alt, calorieSum = (idx + 2) * 0.1)
+        }
+        assertTrue("Expected indoor phone ascent >= 2.5m, got ${logger.currentTotalAscent}", logger.currentTotalAscent >= 2.5)
+        assertTrue("Expected indoor phone descent >= 2.5m, got ${logger.currentTotalDescent}", logger.currentTotalDescent >= 2.5)
+    }
+
+    @Test
+    fun `pressure-only outdoor definition keeps useBarometerForAltitude=false so altitude is never polluted`() {
+        val pressureOnlyOutdoor = WorkoutDefinition(
+            id = 31L,
+            name = "Spacer z ciśnieniem",
+            iconName = "DirectionsWalk",
+            sensors = listOf(
+                SensorConfig(WorkoutSensor.MAP.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.PRESSURE.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.ALTITUDE.id, isVisible = false, isRecording = false),
+                SensorConfig(WorkoutSensor.TOTAL_ASCENT.id, isVisible = false, isRecording = false),
+                SensorConfig(WorkoutSensor.TOTAL_DESCENT.id, isVisible = false, isRecording = false)
+            ),
+            baseType = BaseType.WALKING,
+            isIndoor = false
+        )
+        val fullCaps = PhoneSensorCapabilities(
+            hasGpsHardware = true,
+            hasLocationPermission = true,
+            hasBarometer = true,
+            hasStepCounter = true,
+            hasActivityRecognitionPermission = true
+        )
+        val plan = PhoneSensorCapabilityResolver.resolveHardwarePlan(pressureOnlyOutdoor, fullCaps)
+        assertTrue("Barometer sensor still registers for PRESSURE", plan.useBarometer)
+        assertFalse("Pressure-only workout must NOT feed AltitudeManager", plan.useBarometerForAltitude)
+        assertFalse(plan.useGpsForAltitude)
+        assertTrue(plan.useGpsTrack)
+    }
+
+    @Test
+    fun `PhoneWorkoutSessionController crash recovery preserves isIndoor snapshot and recalculates 2_8m boulder`() = runBlocking {
+        val startTime = 1_704_800_000_000L
+        val orphanedId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Wspinaczka ",
+                baseType = BaseType.BOULDERING,
+                startTime = startTime,
+                durationFormatted = "00:00:00",
+                durationSeconds = 0L,
+                isIndoor = true,
+                isFinished = false,
+                isSynced = false
+            )
+        )
+        val alts = listOf(0.0, 0.0, 0.0, 0.0, 0.7, 1.4, 2.1, 2.8, 2.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        db.workoutDao().insertPoints(
+            alts.mapIndexed { idx, alt ->
+                WorkoutPointEntity(
+                    workoutId = orphanedId,
+                    time = String.format(java.util.Locale.US, "00:00:%02d", idx + 1),
+                    latitude = null,
+                    longitude = null,
+                    bpm = null,
+                    steps = null,
+                    stepsMin = null,
+                    distanceSteps = null,
+                    distanceGps = null,
+                    speedGps = null,
+                    speedSteps = null,
+                    altitude = alt,
+                    totalAscent = 0.0,
+                    totalDescent = 0.0,
+                    calorieMin = 5.0,
+                    calorieSum = (idx + 1) * 0.1,
+                    pressure = null
+                )
+            }
+        )
+
+        val mockStore = mockk<PhoneActiveSessionStore>(relaxed = true)
+        coEvery { mockStore.readSession() } returns PersistedPhoneSession(
+            workoutId = orphanedId,
+            definitionId = 6L,
+            activityName = "Wspinaczka ",
+            baseType = BaseType.BOULDERING,
+            startTime = startTime,
+            status = PhoneWorkoutStatus.ACTIVE.name,
+            elapsedSeconds = 15L,
+            lastCheckpointMillis = startTime + 15_000L,
+            isIndoor = true
+        )
+        val mockSummarySync = mockk<MobileWorkoutSummarySyncManager>(relaxed = true)
+        coEvery { mockSummarySync.enqueueAndSyncWorkoutSummary(any()) } returns true
+
+        val controller = PhoneWorkoutSessionController(
+            context = context,
+            workoutDao = db.workoutDao(),
+            liveLocationDao = db.liveLocationDao(),
+            liveMetricSampleDao = db.liveMetricSampleDao(),
+            lapManager = LapManager(),
+            activeSessionStore = mockStore,
+            summarySyncManager = mockSummarySync,
+            featureFlagProvider = StaticFeatureFlagProvider(AppFeatureFlags(isPhoneWorkoutEnabled = true))
+        )
+
+        val recoveredId = controller.recoverOrphanedSessionIfNeeded()
+        assertEquals(orphanedId, recoveredId)
+        val finalized = db.workoutDao().getWorkoutById(orphanedId)!!
+        assertTrue(finalized.isFinished)
+        assertTrue(finalized.isIndoor)
+        assertTrue("Expected recovered indoor phone ascent >= 2.4m, got ${finalized.totalAscent}", (finalized.totalAscent ?: 0.0) >= 2.4)
+        assertTrue("Expected recovered indoor phone descent >= 2.4m, got ${finalized.totalDescent}", (finalized.totalDescent ?: 0.0) >= 2.4)
+    }
 }

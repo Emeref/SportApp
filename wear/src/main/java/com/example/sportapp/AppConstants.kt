@@ -18,6 +18,12 @@ object AppConstants {
     const val ELEVATION_THRESHOLD_BAROMETER = 3.0
 
     /**
+     * Próg histerezy wysokości (w metrach) dla sportów halowych z barometrem (brak podmuchów wiatru,
+     * powyżej naturalnego zakresu ruchu nadgarstka 1.0–1.3 m).
+     */
+    const val ELEVATION_THRESHOLD_INDOOR_BAROMETER = 1.5
+
+    /**
      * Próg histerezy wysokości (w metrach) dla obliczeń przewyższeń wyłącznie z GPS (brak barometru).
      */
     const val ELEVATION_THRESHOLD_GPS = 5.0

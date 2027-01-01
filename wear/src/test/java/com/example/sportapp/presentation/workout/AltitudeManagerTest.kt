@@ -183,4 +183,48 @@ class AltitudeManagerTest {
         // Fix z innym datum (WGS84 zamiast MSL) ignorowany
         assertEquals(218.0, manager.setGpsAltitude(255.0, verticalAccuracyMeters = 5.0f, isMsl = false) ?: 0.0, 0.01)
     }
+
+    @Test
+    fun `relative barometer mode anchors immediately at 0m, tracks climbs, blocks 50 GPS fixes from jumping or drifting, and preserves offset on pause`() {
+        val manager = AltitudeManager()
+        manager.reset(hasBarometer = true, relativeBarometerMode = true, initialReferenceAltitude = 0.0)
+        assertTrue(manager.isRelativeMode())
+
+        // Pierwsza próbka ciśnienia natychmiast kalibruje na 0.0 m bez żadnego fixa GPS
+        val startAlt = manager.processPressure(1013.25f)
+        assertNotNull(startAlt)
+        assertEquals(0.0, startAlt!!, 0.01)
+        assertTrue(manager.isCalibrated())
+        assertEquals(ElevationSource.BAROMETER, manager.activeSource)
+        val lockedOffset = manager.getOffset()
+
+        // 50 precyzyjnych fixów GPS (140 m, accuracy = 5 m, MSL) NIE może wywołać ani skoku +140 m, ani dryftu +1.2 m/min!
+        repeat(50) {
+            val res = manager.setGpsAltitude(140.0, verticalAccuracyMeters = 5.0f, isMsl = true)
+            assertEquals(0.0, res ?: -999.0, 0.01)
+        }
+        assertEquals(lockedOffset, manager.getOffset(), 0.00001)
+
+        // Spadek ciśnienia o ~0.36 hPa (~+3.0 m wspinaczki) po ustabilizowaniu okna medianowego
+        repeat(5) { manager.processPressure(1012.89f) }
+        val topAlt = manager.currentAltitude!!
+        assertTrue("Expected ~+3.0m relative climb, got $topAlt", topAlt in 2.6..3.4)
+
+        // Pauza/wznowienie zachowuje offset podłogi 0.0 m
+        manager.onPauseOrResume()
+        assertTrue(manager.isRelativeMode())
+        assertEquals(lockedOffset, manager.getOffset(), 0.00001)
+        val backOnMat = manager.processPressure(1013.25f)!!
+        assertEquals(0.0, backOnMat, 0.05)
+
+        // Crash recovery z initialReferenceAltitude = 2.4 m kotwiczy na 2.4 m
+        manager.reset(hasBarometer = true, relativeBarometerMode = true, initialReferenceAltitude = 2.4)
+        val recoveredAlt = manager.processPressure(1013.25f)!!
+        assertEquals(2.4, recoveredAlt, 0.01)
+
+        // Brak sprzętowego barometru + relativeBarometerMode=true -> bezpieczny no-op dla ciśnienia
+        manager.reset(hasBarometer = false, relativeBarometerMode = true)
+        assertFalse(manager.isRelativeMode())
+        assertNull(manager.processPressure(1013.25f))
+    }
 }

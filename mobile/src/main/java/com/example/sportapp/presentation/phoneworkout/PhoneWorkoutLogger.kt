@@ -31,12 +31,14 @@ class PhoneWorkoutLogger(
     private val healthData: HealthData,
     private val sensorConfigs: List<SensorConfig>,
     private val baseType: String,
-    elevationSource: ElevationSource
+    elevationSource: ElevationSource,
+    isIndoor: Boolean = false
 ) {
     private val elevationLock = Any()
     private val elevationProcessor = ElevationProcessor(
         source = elevationSource,
-        baseType = baseType
+        baseType = baseType,
+        isIndoor = isIndoor
     )
 
     private val pointBuffer = mutableListOf<WorkoutPointEntity>()
@@ -321,7 +323,8 @@ class PhoneWorkoutLogger(
             map[WorkoutSensor.SPEED_STEPS.id] = String.format(Locale.US, "%.1f km/h", speedStepsKmh)
         }
         if (isVisibleOrRecording(WorkoutSensor.ALTITUDE) && altitudeMeters != null) {
-            map[WorkoutSensor.ALTITUDE.id] = String.format(Locale.US, "%.0f m", altitudeMeters)
+            val normalized = if (kotlin.math.abs(altitudeMeters) < 0.5) 0.0 else altitudeMeters
+            map[WorkoutSensor.ALTITUDE.id] = String.format(Locale.US, "%.0f m", normalized)
         }
         if (isVisibleOrRecording(WorkoutSensor.TOTAL_ASCENT) && altitudeMeters != null) {
             map[WorkoutSensor.TOTAL_ASCENT.id] = String.format(Locale.US, "+%.0f m", totalAscent)

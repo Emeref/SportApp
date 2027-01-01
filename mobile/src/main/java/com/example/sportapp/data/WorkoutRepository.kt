@@ -136,7 +136,11 @@ class WorkoutRepository @Inject constructor(
 
         val hasAltitude = points.any { it.altitude != null }
         val elevationSeries = if (hasAltitude && (hasAscent || hasDescent)) {
-            ElevationProcessor.processPoints(points, baseType = workout.baseType)
+            ElevationProcessor.processPoints(
+                points = points,
+                baseType = workout.baseType,
+                isIndoor = workout.isIndoor
+            )
         } else {
             null
         }

@@ -113,10 +113,11 @@ class ElevationMigrationManager internal constructor(
         if (currentVersion >= TARGET_MIGRATION_VERSION) {
             return@withLock null
         }
+        val onlyIndoor = currentVersion >= 1
 
         _isMigrating.value = true
         try {
-            val report = withContext(Dispatchers.IO) { executeMigration() }
+            val report = withContext(Dispatchers.IO) { executeMigration(onlyIndoor = onlyIndoor) }
             if (report != null) {
                 if (report.failedItems.isNotEmpty()) {
                     settingsManager.saveElevationMigrationFailedReport(report.failedItems)
@@ -134,12 +135,23 @@ class ElevationMigrationManager internal constructor(
         }
     }
 
-    private suspend fun executeMigration(): ElevationMigrationReport? {
+    private suspend fun executeMigration(onlyIndoor: Boolean): ElevationMigrationReport? {
         val workouts = workoutDao.getAllFinishedWorkoutsOnce()
         if (workouts.isEmpty()) {
             return ElevationMigrationReport(
                 recalculatedCount = 0,
                 skippedCount = 0,
+                failedItems = emptyList(),
+                backupFilePath = null
+            )
+        }
+
+        val candidateWorkouts = if (onlyIndoor) workouts.filter { it.isIndoor } else workouts
+        val preFilteredOutCount = workouts.size - candidateWorkouts.size
+        if (candidateWorkouts.isEmpty()) {
+            return ElevationMigrationReport(
+                recalculatedCount = 0,
+                skippedCount = workouts.size,
                 failedItems = emptyList(),
                 backupFilePath = null
             )
@@ -154,8 +166,8 @@ class ElevationMigrationManager internal constructor(
             emptyMap()
         }
 
-        // Krok 1: strumieniowa kopia zapasowa wszystkich aktywności z danymi wysokości przed jakąkolwiek modyfikacją DB
-        val backupResult = createPreMigrationBackup(workouts)
+        // Krok 1: strumieniowa kopia zapasowa wyłącznie kandydatów do przeliczenia przed jakąkolwiek modyfikacją DB
+        val backupResult = createPreMigrationBackup(candidateWorkouts)
         if (backupResult == null) {
             Log.e(TAG, "Aborting elevation migration: failed to create pre-migration backup file")
             return null
@@ -172,10 +184,10 @@ class ElevationMigrationManager internal constructor(
         }
 
         var recalculatedCount = 0
-        var skippedCount = workouts.size - eligibleWorkoutIds.size
+        var skippedCount = preFilteredOutCount + (candidateWorkouts.size - eligibleWorkoutIds.size)
         val failedItems = mutableListOf<FailedElevationMigrationItem>()
 
-        for (listedWorkout in workouts) {
+        for (listedWorkout in candidateWorkouts) {
             if (listedWorkout.id !in eligibleWorkoutIds) continue
 
             val originalWorkout = workoutDao.getWorkoutById(listedWorkout.id) ?: continue
@@ -381,7 +393,11 @@ class ElevationMigrationManager internal constructor(
         originalLaps: List<WorkoutLap>,
         definitionAutoLapDistance: Double?
     ): ComputedElevationUpdate {
-        val series = ElevationProcessor.processPoints(originalPoints, baseType = originalWorkout.baseType)
+        val series = ElevationProcessor.processPoints(
+            points = originalPoints,
+            baseType = originalWorkout.baseType,
+            isIndoor = originalWorkout.isIndoor
+        )
         if (!series.totalAscent.isFinite() || series.totalAscent < 0.0 ||
             !series.totalDescent.isFinite() || series.totalDescent < 0.0
         ) {
@@ -438,7 +454,7 @@ class ElevationMigrationManager internal constructor(
 
     companion object {
         private const val TAG = "ElevationMigration"
-        const val TARGET_MIGRATION_VERSION = 1
+        const val TARGET_MIGRATION_VERSION = 2
         const val BACKUP_DIR_NAME = "elevation_migration_backup"
         private const val FLOAT_TOLERANCE_M = 0.05
         private const val LAP_DISTANCE_TOLERANCE_M = 0.5

@@ -47,7 +47,8 @@ class GpxImporter @Inject constructor() {
         var totalDistance = 0.0
         val elevationProcessor = ElevationProcessor(
             source = ElevationSource.GPS,
-            baseType = definition.baseType
+            baseType = definition.baseType,
+            isIndoor = false
         )
         
         var hasHr = false

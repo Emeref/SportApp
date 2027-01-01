@@ -147,4 +147,41 @@ class MobileSummarySyncTest {
         assertEquals(40, watchStats.descent)
         assertEquals(3200, watchStats.steps)
     }
+
+    @Test
+    fun `isIndoor round-trip and legacy rolling-upgrade preservation work in WearSyncService and WorkoutDao`() = runBlocking {
+        // 1. Mobile summary with isIndoor=true persists and is never overwritten back to false by legacy re-sync
+        val indoorJson = """{"activityName":"Wspinaczka","baseType":"Bouldering","startTime":1704600000000,"durationFormatted":"00:40:00","durationSeconds":2400,"isIndoor":true}"""
+        val parsedIndoor = WearSyncService.parseMobileWorkoutSummary(indoorJson)!!
+        assertTrue(parsedIndoor.isIndoor)
+        val savedId = watchDb.workoutDao().upsertMobileSummaryWorkout(parsedIndoor)
+        assertTrue(watchDb.workoutDao().getWorkoutById(savedId)!!.isIndoor)
+
+        val legacySummaryJson = """{"activityName":"Wspinaczka","baseType":"Bouldering","startTime":1704600000000,"durationFormatted":"00:40:00","durationSeconds":2400}"""
+        val parsedLegacy = WearSyncService.parseMobileWorkoutSummary(legacySummaryJson)!!
+        assertEquals(false, parsedLegacy.isIndoor)
+        watchDb.workoutDao().upsertMobileSummaryWorkout(parsedLegacy)
+        assertTrue("Re-sync from legacy payload without isIndoor must preserve existing isIndoor=true", watchDb.workoutDao().getWorkoutById(savedId)!!.isIndoor)
+
+        // 2. Legacy /workout_definitions JSON without "isIndoor" preserves local Watch isIndoor=true
+        val existingDefs = mapOf(
+            6L to com.example.sportapp.data.model.WorkoutDefinition(
+                id = 6L,
+                name = "Wspinaczka",
+                iconName = "Terrain",
+                sensors = emptyList(),
+                baseType = "Bouldering",
+                isIndoor = true
+            )
+        )
+        val legacyDefsJson = """[{"id":6,"name":"Wspinaczka","iconName":"Terrain","sensors":[],"baseType":"Bouldering"}]"""
+        val syncedLegacy = WearSyncService.parseSyncedDefinitionsPreservingLegacyIndoor(legacyDefsJson, existingDefs)
+        assertEquals(1, syncedLegacy.size)
+        assertTrue("Legacy /workout_definitions without isIndoor key must preserve Watch isIndoor=true", syncedLegacy.first().isIndoor)
+
+        // Explicit isIndoor=false from updated 0.7.0 phone overrides local isIndoor=true
+        val explicitFalseJson = """[{"id":6,"name":"Wspinaczka","iconName":"Terrain","sensors":[],"baseType":"Bouldering","isIndoor":false}]"""
+        val syncedExplicitFalse = WearSyncService.parseSyncedDefinitionsPreservingLegacyIndoor(explicitFalseJson, existingDefs)
+        assertEquals(false, syncedExplicitFalse.first().isIndoor)
+    }
 }

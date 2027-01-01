@@ -17,13 +17,15 @@ class WorkoutLogger(
     private val healthData: HealthData,
     private val sensorConfigs: List<SensorConfig>,
     baseType: String = "Other",
-    elevationSource: ElevationSource = ElevationSource.BAROMETER
+    elevationSource: ElevationSource = ElevationSource.BAROMETER,
+    isIndoor: Boolean = false
 ) {
     // Logika przewyższeń (filtracja medianowa + EMA + clamp pionowy + histereza + bramkowanie postoju)
     private val elevationLock = Any()
     private val elevationProcessor = ElevationProcessor(
         source = elevationSource,
-        baseType = baseType
+        baseType = baseType,
+        isIndoor = isIndoor
     )
     private var lastLoggedDurationSeconds: Long? = null
     private var lastAltitudeDurationSeconds: Long? = null

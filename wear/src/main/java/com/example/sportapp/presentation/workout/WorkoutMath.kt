@@ -29,7 +29,8 @@ object WorkoutMath {
         totalSteps: Int,
         totalDistanceGpsMeters: Double = 0.0,
         baseType: String = "Other",
-        elevationSource: ElevationSource? = null
+        elevationSource: ElevationSource? = null,
+        isIndoor: Boolean = false
     ): SessionStats {
         if (points.isEmpty()) return SessionStats()
 
@@ -48,7 +49,8 @@ object WorkoutMath {
         val elevationStats = ElevationProcessor.processPoints(
             points = points,
             baseType = baseType,
-            sourceOverride = elevationSource
+            sourceOverride = elevationSource,
+            isIndoor = isIndoor
         )
 
         points.forEach { point ->

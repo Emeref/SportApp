@@ -51,12 +51,13 @@ object WorkoutHardwarePlanner {
 
         val needsAltitude = any(ALTITUDE_SENSORS)
         val needsGpsTrack = any(GPS_TRACK_SENSORS)
+        val isIndoor = definition.isIndoor
         return RequiredWorkoutHardware(
             heartRate = any(HEART_RATE_SENSORS),
             stepCounter = any(STEP_SENSORS),
             pressure = needsAltitude || WorkoutSensor.PRESSURE.id in recordingIds,
-            gps = needsGpsTrack || needsAltitude,
-            gpsOnlyForAltitudeCalibration = needsAltitude && !needsGpsTrack
+            gps = needsGpsTrack || (needsAltitude && !isIndoor),
+            gpsOnlyForAltitudeCalibration = needsAltitude && !needsGpsTrack && !isIndoor
         )
     }
 }
@@ -177,7 +178,10 @@ object LiveMetricsCodec {
         point.bpm?.let { map[WorkoutSensor.HEART_RATE.id] = it.toString() }
         point.distanceGps?.let { map[WorkoutSensor.DISTANCE_GPS.id] = String.format(Locale.US, "%.2f km", it / 1000.0) }
         point.speedGps?.let { map[WorkoutSensor.SPEED_GPS.id] = String.format(Locale.US, "%.1f km/h", it) }
-        point.altitude?.let { map[WorkoutSensor.ALTITUDE.id] = String.format(Locale.US, "%.0f m", it) }
+        point.altitude?.let {
+            val normalized = if (kotlin.math.abs(it) < 0.5) 0.0 else it
+            map[WorkoutSensor.ALTITUDE.id] = String.format(Locale.US, "%.0f m", normalized)
+        }
         point.calorieSum?.let { map[WorkoutSensor.CALORIES_SUM.id] = it.toInt().toString() }
         point.calorieMin?.let { map[WorkoutSensor.CALORIES_PER_MINUTE.id] = String.format(Locale.US, "%.1f", it) }
         point.steps?.let { map[WorkoutSensor.STEPS.id] = it.toString() }
