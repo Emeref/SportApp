@@ -7,10 +7,12 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -19,11 +21,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,6 +41,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,7 +54,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.sportapp.LocalMobileTexts
+import com.example.sportapp.MobileTexts
 import com.example.sportapp.config.LocalFeatureFlags
+import com.example.sportapp.data.model.WorkoutDefinition
 import com.example.sportapp.data.model.WorkoutSensor
 import com.example.sportapp.data.model.getLocalizedActivityName
 import com.example.sportapp.presentation.phoneworkout.LiveSessionSource
@@ -89,17 +97,33 @@ fun LiveTrackingScreen(
     val sessionSource by viewModel.sessionSource.collectAsStateWithLifecycle()
     val phoneHardwarePlan by viewModel.phoneHardwarePlan.collectAsStateWithLifecycle()
     val completedPhoneWorkoutId by viewModel.completedPhoneWorkoutId.collectAsStateWithLifecycle()
+    val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
+    val isAmbientMode by viewModel.isAmbientMode.collectAsStateWithLifecycle()
     val isPhoneSession = sessionSource == LiveSessionSource.PHONE
     val isLiveChartsFeatureEnabled = featureFlags.isEffectiveLiveChartsEnabled
 
     val cameraPositionState = rememberCameraPositionState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     var isFullScreenMap by remember { mutableStateOf(false) }
     var showMapTypeDialog by remember { mutableStateOf(false) }
     var showStopConfirmDialog by remember { mutableStateOf(false) }
     var continueWithoutMap by remember { mutableStateOf(false) }
     var dismissActivityPermBanner by remember { mutableStateOf(false) }
+
+    val effectiveAmbientMode = isAmbientMode && !isFullScreenMap
+
+    LaunchedEffect(isLocked, isFullScreenMap) {
+        if ((isLocked || isFullScreenMap) && drawerState.isOpen) {
+            drawerState.close()
+        }
+    }
+
+    BackHandler(enabled = drawerState.isOpen) {
+        drawerScope.launch { drawerState.close() }
+    }
 
     LaunchedEffect(completedPhoneWorkoutId) {
         val workoutId = completedPhoneWorkoutId
@@ -156,18 +180,22 @@ fun LiveTrackingScreen(
         }
     }
 
-    // Keep Screen On
+    // Keep Screen On (sterowane checkboxem w bocznym menu)
     val activity = context as? Activity
-    DisposableEffect(Unit) {
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    DisposableEffect(activity, keepScreenOn) {
+        if (keepScreenOn) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         onDispose {
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
-    // Update camera when autoCenter is enabled or when map attributes change
-    LaunchedEffect(currentLocation, autoCenter, mapRotation, isNorthOriented, zoomLevel) {
-        if (autoCenter && currentLocation != null) {
+    // Update camera when map is visible, autoCenter is enabled, or when map attributes change
+    LaunchedEffect(showMap, effectiveAmbientMode, currentLocation, autoCenter, mapRotation, isNorthOriented, zoomLevel) {
+        if (showMap && !effectiveAmbientMode && autoCenter && currentLocation != null) {
             val target = LatLng(currentLocation!!.latitude, currentLocation!!.longitude)
             cameraPositionState.animate(
                 com.google.android.gms.maps.CameraUpdateFactory.newCameraPosition(
@@ -259,17 +287,219 @@ fun LiveTrackingScreen(
         )
     }
 
+    val activeDisplayName = activeDefinition?.name?.let { getLocalizedActivityName(it, texts) }
+        ?: texts.LIVE_TRACKING_TITLE
+
     Box(modifier = Modifier.fillMaxSize()) {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = drawerState.isOpen && !isLocked && !isFullScreenMap,
+            drawerContent = {
+                ModalDrawerSheet(
+                    modifier = Modifier
+                        .widthIn(max = 300.dp)
+                        .testTag("live_drawer_sheet")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = activeDisplayName,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = formattedDuration,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                if (isPaused) {
+                                    Text(
+                                        text = texts.LIVE_TRACKING_PAUSED.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                        if (!isFinished) {
+                            NavigationDrawerItem(
+                                label = {
+                                    Text(
+                                        if (isPaused) texts.LIVE_TRACKING_ACTION_RESUME
+                                        else texts.LIVE_TRACKING_ACTION_PAUSE
+                                    )
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                        contentDescription = null
+                                    )
+                                },
+                                selected = false,
+                                onClick = {
+                                    drawerScope.launch { drawerState.close() }
+                                    viewModel.togglePauseOnWatch()
+                                },
+                                modifier = Modifier
+                                    .padding(NavigationDrawerItemDefaults.ItemPadding)
+                                    .testTag("live_drawer_pause_item")
+                            )
+
+                            NavigationDrawerItem(
+                                label = {
+                                    Text(
+                                        text = texts.LIVE_TRACKING_ACTION_STOP,
+                                        color = MaterialTheme.colorScheme.error,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Stop,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                selected = false,
+                                onClick = {
+                                    drawerScope.launch { drawerState.close() }
+                                    showStopConfirmDialog = true
+                                },
+                                modifier = Modifier
+                                    .padding(NavigationDrawerItemDefaults.ItemPadding)
+                                    .testTag("live_drawer_stop_item")
+                            )
+
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .toggleable(
+                                    value = keepScreenOn,
+                                    role = Role.Checkbox,
+                                    onValueChange = { viewModel.setKeepScreenOn(it) }
+                                )
+                                .testTag("live_drawer_keep_screen_on")
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.BrightnessHigh,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = texts.LIVE_DRAWER_KEEP_SCREEN_ON,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Checkbox(
+                                checked = keepScreenOn,
+                                onCheckedChange = null
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .toggleable(
+                                    value = isAmbientMode,
+                                    role = Role.Checkbox,
+                                    onValueChange = { viewModel.setAmbientMode(it) }
+                                )
+                                .testTag("live_drawer_ambient_mode")
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DarkMode,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = texts.LIVE_DRAWER_AMBIENT_MODE,
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                                Text(
+                                    text = texts.LIVE_DRAWER_AMBIENT_DESC,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Checkbox(
+                                checked = isAmbientMode,
+                                onCheckedChange = null
+                            )
+                        }
+
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                        NavigationDrawerItem(
+                            label = { Text(texts.LIVE_DRAWER_EXIT_TO_HOME) },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = null
+                                )
+                            },
+                            selected = false,
+                            onClick = {
+                                drawerScope.launch { drawerState.close() }
+                                onBack()
+                            },
+                            modifier = Modifier
+                                .padding(NavigationDrawerItemDefaults.ItemPadding)
+                                .testTag("live_drawer_exit_item")
+                        )
+                    }
+                }
+            }
+        ) {
         Scaffold(
+            containerColor = if (effectiveAmbientMode) Color.Black else MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
+                    colors = if (effectiveAmbientMode) {
+                        TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Black,
+                            titleContentColor = Color(0xFFBDBDBD),
+                            navigationIconContentColor = Color(0xFFBDBDBD),
+                            actionIconContentColor = Color(0xFFBDBDBD)
+                        )
+                    } else {
+                        TopAppBarDefaults.topAppBarColors()
+                    },
                     title = { 
                         Column {
-                            val rawName = activeDefinition?.name?.let { getLocalizedActivityName(it, texts) }
-                                ?: texts.LIVE_TRACKING_TITLE
                             Text(
-                                text = rawName,
+                                text = activeDisplayName,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -281,7 +511,7 @@ fun LiveTrackingScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                 )
-                            } else if (!isFullScreenMap && isLiveChartsFeatureEnabled) {
+                            } else if (!isFullScreenMap && !effectiveAmbientMode && isLiveChartsFeatureEnabled) {
                                 Text(
                                     text = formattedDuration,
                                     style = MaterialTheme.typography.labelLarge,
@@ -294,66 +524,62 @@ fun LiveTrackingScreen(
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = {
-                            if (isFullScreenMap) {
+                        if (isFullScreenMap) {
+                            IconButton(onClick = {
                                 viewModel.clearLiveTrackingData()
+                                onBack()
+                            }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                             }
-                            onBack()
-                        }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                        } else {
+                            IconButton(
+                                onClick = { drawerScope.launch { drawerState.open() } },
+                                modifier = Modifier.testTag("live_drawer_menu_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = texts.LIVE_DRAWER_MENU
+                                )
+                            }
                         }
                     },
                     actions = {
                         if (!isFullScreenMap) {
-                            if (isLiveChartsFeatureEnabled) {
-                                IconButton(onClick = { viewModel.toggleLiveChartsTab() }) {
-                                    Icon(
-                                        imageVector = if (selectedTab == LiveTrackingTab.TRACKING) {
-                                            Icons.Default.ShowChart
-                                        } else if (showMap) {
-                                            Icons.Default.Map
-                                        } else {
-                                            Icons.Default.Dashboard
-                                        },
-                                        contentDescription = if (selectedTab == LiveTrackingTab.TRACKING) {
-                                            texts.LIVE_TAB_CHARTS
-                                        } else {
-                                            texts.LIVE_TAB_TRACKING
-                                        },
-                                        tint = if (selectedTab == LiveTrackingTab.CHARTS) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            LocalContentColor.current
-                                        }
+                            if (!effectiveAmbientMode) {
+                                if (isLiveChartsFeatureEnabled) {
+                                    IconButton(onClick = { viewModel.toggleLiveChartsTab() }) {
+                                        Icon(
+                                            imageVector = if (selectedTab == LiveTrackingTab.TRACKING) {
+                                                Icons.AutoMirrored.Filled.ShowChart
+                                            } else if (showMap) {
+                                                Icons.Default.Map
+                                            } else {
+                                                Icons.Default.Dashboard
+                                            },
+                                            contentDescription = if (selectedTab == LiveTrackingTab.TRACKING) {
+                                                texts.LIVE_TAB_CHARTS
+                                            } else {
+                                                texts.LIVE_TAB_TRACKING
+                                            },
+                                            tint = if (selectedTab == LiveTrackingTab.CHARTS) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                LocalContentColor.current
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = formattedDuration,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier.padding(end = 4.dp)
                                     )
                                 }
-                            } else {
-                                Text(
-                                    text = formattedDuration,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    textAlign = TextAlign.End,
-                                    modifier = Modifier.padding(end = 4.dp)
-                                )
                             }
 
-                            if (!isFinished) {
-                                IconButton(onClick = { viewModel.togglePauseOnWatch() }) {
-                                    Icon(
-                                        imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                        contentDescription = if (isPaused) texts.LIVE_TRACKING_ACTION_RESUME else texts.LIVE_TRACKING_ACTION_PAUSE
-                                    )
-                                }
-                                IconButton(onClick = { showStopConfirmDialog = true }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Stop,
-                                        contentDescription = texts.LIVE_TRACKING_ACTION_STOP,
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                            }
-                            
                             IconButton(onClick = { viewModel.setLocked(true) }) {
                                 Icon(Icons.Default.Lock, contentDescription = texts.LIVE_TRACKING_LOCK)
                             }
@@ -611,23 +837,12 @@ fun LiveTrackingScreen(
                                 )
                             }
                         } else {
-                            // BPM is excluded from widgets when shown on map overlay OR in phone-only mode without HR
-                            val hideHrWidget = showMap || (isPhoneSession && sensorData[WorkoutSensor.HEART_RATE.id].isNullOrBlank())
-                            val activeWidgets = activeDefinition?.sensors?.filter {
-                                it.isVisible && (it.sensorId != WorkoutSensor.HEART_RATE.id || !hideHrWidget) && it.sensorId != WorkoutSensor.MAP.id
-                            } ?: emptyList()
-
-                            val widgetPairs: List<Pair<String, String>> = if (
-                                activeWidgets.isEmpty() && (activeDefinition?.sensors?.any { it.isVisible } != true)
-                            ) {
-                                sensorData.keys
-                                    .filter { it !in LiveSessionProtocol.METADATA_KEYS && (!hideHrWidget || it != WorkoutSensor.HEART_RATE.id) }
-                                    .map { key -> texts.getSensorLabel(key) to (sensorData[key] ?: "--") }
-                            } else {
-                                activeWidgets.map { config ->
-                                    texts.getSensorLabel(config.sensorId) to (sensorData[config.sensorId] ?: "--")
-                                }
-                            }
+                            val widgetPairs = resolveLiveWidgetPairs(
+                                activeDefinition = activeDefinition,
+                                sensorData = sensorData,
+                                hideHrWidget = showMap || (isPhoneSession && sensorData[WorkoutSensor.HEART_RATE.id].isNullOrBlank()),
+                                texts = texts
+                            )
 
                             if (showMap) {
                                 val pages = widgetPairs.chunked(4)
@@ -738,7 +953,25 @@ fun LiveTrackingScreen(
             }
             }
 
-            if (isLiveChartsFeatureEnabled && !isFullScreenMap) {
+            if (effectiveAmbientMode) {
+                AmbientWorkoutContent(
+                    formattedDuration = formattedDuration,
+                    isPaused = isPaused,
+                    widgetPairs = resolveLiveWidgetPairs(
+                        activeDefinition = activeDefinition,
+                        sensorData = sensorData,
+                        hideHrWidget = isPhoneSession && sensorData[WorkoutSensor.HEART_RATE.id].isNullOrBlank(),
+                        texts = texts
+                    ).take(LiveTrackingViewModel.MAX_AMBIENT_WIDGETS),
+                    waitingText = if (sensorData.isEmpty()) {
+                        if (isPhoneSession) texts.PHONE_WORKOUT_STARTING else texts.LIVE_TRACKING_WAITING_FOR_WATCH
+                    } else null,
+                    pausedLabel = texts.LIVE_TRACKING_PAUSED,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                )
+            } else if (isLiveChartsFeatureEnabled && !isFullScreenMap) {
                 val outerPagerState = rememberPagerState(
                     initialPage = selectedTab.pageIndex,
                     pageCount = { 2 }
@@ -784,6 +1017,7 @@ fun LiveTrackingScreen(
                         .padding(padding)
                 )
             }
+        }
         }
 
         // Lock Overlay
@@ -930,5 +1164,138 @@ fun OutlinedIcon(
         Icon(imageVector, null, tint = outlineColor, modifier = Modifier.fillMaxSize().offset(outlineOffset, -outlineOffset))
         Icon(imageVector, null, tint = outlineColor, modifier = Modifier.fillMaxSize().offset(-outlineOffset, -outlineOffset))
         Icon(imageVector, contentDescription, tint = tint, modifier = Modifier.fillMaxSize())
+    }
+}
+
+internal fun resolveLiveWidgetPairs(
+    activeDefinition: WorkoutDefinition?,
+    sensorData: Map<String, String>,
+    hideHrWidget: Boolean,
+    texts: MobileTexts
+): List<Pair<String, String>> {
+    val activeWidgets = activeDefinition?.sensors?.filter {
+        it.isVisible &&
+            (it.sensorId != WorkoutSensor.HEART_RATE.id || !hideHrWidget) &&
+            it.sensorId != WorkoutSensor.MAP.id
+    } ?: emptyList()
+
+    return if (
+        activeWidgets.isEmpty() && (activeDefinition?.sensors?.any { it.isVisible } != true)
+    ) {
+        sensorData.keys
+            .filter { it !in LiveSessionProtocol.METADATA_KEYS && (!hideHrWidget || it != WorkoutSensor.HEART_RATE.id) }
+            .map { key -> texts.getSensorLabel(key) to (sensorData[key] ?: "--") }
+    } else {
+        activeWidgets.map { config ->
+            texts.getSensorLabel(config.sensorId) to (sensorData[config.sensorId] ?: "--")
+        }
+    }
+}
+
+@Composable
+internal fun AmbientWorkoutContent(
+    formattedDuration: String,
+    isPaused: Boolean,
+    widgetPairs: List<Pair<String, String>>,
+    waitingText: String?,
+    pausedLabel: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .background(Color.Black)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("live_ambient_content"),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = formattedDuration,
+            fontSize = 44.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFFE0E0E0),
+            maxLines = 1
+        )
+        if (isPaused) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = pausedLabel.uppercase(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF9E9E9E)
+            )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+
+        if (waitingText != null && widgetPairs.isEmpty()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = waitingText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFF8E8E8E),
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            val rows = widgetPairs.take(LiveTrackingViewModel.MAX_AMBIENT_WIDGETS).chunked(2)
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                rows.forEach { rowPairs ->
+                    Row(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowPairs.forEach { (label, value) ->
+                            AmbientStatWidget(
+                                label = label,
+                                value = value,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (rowPairs.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AmbientStatWidget(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier
+            .fillMaxHeight()
+            .testTag("live_ambient_widget"),
+        color = Color.Black,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, Color(0xFF2E2E2E))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color(0xFF9E9E9E),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFE8E8E8),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

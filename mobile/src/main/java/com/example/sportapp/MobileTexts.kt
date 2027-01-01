@@ -585,6 +585,13 @@ interface MobileTexts {
     val PHONE_WORKOUT_CHARTS_WAITING: String
     val PERM_ACTIVITY_DENIED_TITLE: String
     val PERM_ACTIVITY_DENIED_DESC: String
+
+    // Live Tracking Side Drawer & Ambient Mode
+    val LIVE_DRAWER_MENU: String
+    val LIVE_DRAWER_KEEP_SCREEN_ON: String
+    val LIVE_DRAWER_AMBIENT_MODE: String
+    val LIVE_DRAWER_AMBIENT_DESC: String
+    val LIVE_DRAWER_EXIT_TO_HOME: String
 }
 
 val LocalMobileTexts = staticCompositionLocalOf<MobileTexts> {

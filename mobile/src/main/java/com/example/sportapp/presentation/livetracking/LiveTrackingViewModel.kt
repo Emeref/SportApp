@@ -153,6 +153,16 @@ class LiveTrackingViewModel(
     )
     val selectedTab = _selectedTab.asStateFlow()
 
+    private val _keepScreenOn = MutableStateFlow(
+        savedStateHandle.get<Boolean>(KEY_KEEP_SCREEN_ON) ?: true
+    )
+    val keepScreenOn: StateFlow<Boolean> = _keepScreenOn.asStateFlow()
+
+    private val _isAmbientMode = MutableStateFlow(
+        savedStateHandle.get<Boolean>(KEY_AMBIENT_MODE) ?: false
+    )
+    val isAmbientMode: StateFlow<Boolean> = _isAmbientMode.asStateFlow()
+
     private val _showAllLiveCharts = MutableStateFlow(false)
     val showAllLiveCharts = _showAllLiveCharts.asStateFlow()
 
@@ -283,8 +293,9 @@ class LiveTrackingViewModel(
                     _backfillGapThresholdSeconds
                 ) { showAll, settings, isStale, tab, gapThreshold ->
                     LiveChartInputs(showAll, settings, isStale, tab, gapThreshold)
-                }
-            ) { data, inputs ->
+                },
+                _isAmbientMode
+            ) { data, inputs, isAmbient ->
                 LiveChartPipelineInput(
                     sessionStartTime = data.sessionStartTime,
                     samples = data.samples,
@@ -295,11 +306,12 @@ class LiveTrackingViewModel(
                     settings = inputs.settings,
                     isStale = inputs.isStale,
                     tab = inputs.tab,
-                    gapThresholdSeconds = inputs.gapThresholdSeconds
+                    gapThresholdSeconds = inputs.gapThresholdSeconds,
+                    isAmbientMode = isAmbient
                 )
             }
                 .collectLatest { input ->
-                    if (input.tab != LiveTrackingTab.CHARTS) {
+                    if (input.tab != LiveTrackingTab.CHARTS || input.isAmbientMode) {
                         _liveChartsUiState.update { prev ->
                             prev.copy(
                                 cards = if (input.samples.isEmpty()) emptyList() else prev.cards,
@@ -547,6 +559,16 @@ class LiveTrackingViewModel(
     fun setSelectedTab(tab: LiveTrackingTab) {
         _selectedTab.value = tab
         savedStateHandle[KEY_SELECTED_TAB] = tab.pageIndex
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        _keepScreenOn.value = enabled
+        savedStateHandle[KEY_KEEP_SCREEN_ON] = enabled
+    }
+
+    fun setAmbientMode(enabled: Boolean) {
+        _isAmbientMode.value = enabled
+        savedStateHandle[KEY_AMBIENT_MODE] = enabled
     }
 
     fun toggleLiveChartsTab() {
@@ -1024,6 +1046,7 @@ class LiveTrackingViewModel(
         _isSignalStale.value = false
         _backfillGapThresholdSeconds.value = LiveChartSeriesBuilder.TIME_GAP_THRESHOLD_SECONDS
         setSelectedTab(LiveTrackingTab.TRACKING)
+        setAmbientMode(false)
         resetChartProducers()
         _liveChartsUiState.value = LiveChartsUiState()
         _isFinished.value = false
@@ -1043,7 +1066,10 @@ class LiveTrackingViewModel(
     companion object {
         const val REMOTE_ERROR_NO_WATCH = "ERROR_NO_WATCH_CONNECTED"
         const val STALE_SIGNAL_THRESHOLD_MS = 15_000L
+        const val MAX_AMBIENT_WIDGETS = 6
         private const val KEY_SELECTED_TAB = "live_selected_tab"
+        private const val KEY_KEEP_SCREEN_ON = "live_keep_screen_on"
+        private const val KEY_AMBIENT_MODE = "live_ambient_mode"
 
         internal fun resolvePauseControlPayload(currentlyPaused: Boolean): String {
             return if (currentlyPaused) LiveSessionProtocol.CMD_RESUME else LiveSessionProtocol.CMD_PAUSE
@@ -1119,5 +1145,6 @@ private data class LiveChartPipelineInput(
     val settings: MobileSettingsState,
     val isStale: Boolean,
     val tab: LiveTrackingTab,
-    val gapThresholdSeconds: Long
+    val gapThresholdSeconds: Long,
+    val isAmbientMode: Boolean = false
 )

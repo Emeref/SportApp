@@ -1,7 +1,5 @@
 package com.example.sportapp.presentation.activities
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -48,9 +46,11 @@ import com.example.sportapp.presentation.settings.ThemeMode
 import com.example.sportapp.presentation.settings.WidgetItem
 import com.example.sportapp.presentation.stats.CommonChartSection
 import com.example.sportapp.presentation.stats.DonutChart
+import com.example.sportapp.presentation.stats.MapMarkerHelper
+import com.example.sportapp.presentation.stats.rememberFinishFlagMarkerAsset
+import com.example.sportapp.presentation.stats.rememberSyncedMarkerState
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.MapsInitializer
-import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
@@ -576,6 +576,7 @@ fun CompareMaps(
             }
         }
         
+        val finishFlagAsset = rememberFinishFlagMarkerAsset()
         Box(modifier = Modifier.fillMaxWidth().height(300.dp).padding(16.dp).clip(RoundedCornerShape(12.dp))) {
             GoogleMap(
                 modifier = Modifier.fillMaxSize(), 
@@ -584,22 +585,18 @@ fun CompareMaps(
                 onMapLoaded = { isMapLoaded = true }
             ) {
                 val startIcon = remember { BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN) }
-                val finishIcon = remember {
-                    val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.finish_flag)
-                    val scaled = Bitmap.createScaledBitmap(bitmap, 100, 100, true)
-                    BitmapDescriptorFactory.fromBitmap(scaled)
-                }
+                val finishIcon = remember(finishFlagAsset) { BitmapDescriptorFactory.fromBitmap(finishFlagAsset.bitmap) }
 
                 Polyline(s1.route, color = Color1, width = 8f)
                 Polyline(s2.route, color = Color2, width = 8f)
                 
                 if (s1.route.isNotEmpty()) {
-                    Marker(state = rememberMarkerState(position = s1.route.first()), icon = startIcon, title = "${texts.DETAIL_MAP_START} 1")
-                    Marker(state = rememberMarkerState(position = s1.route.last()), icon = finishIcon, title = "${texts.DETAIL_MAP_FINISH} 1", anchor = Offset(0.0f, 1.0f))
+                    Marker(state = rememberSyncedMarkerState(position = s1.route.first()), icon = startIcon, title = "${texts.DETAIL_MAP_START} 1")
+                    Marker(state = rememberSyncedMarkerState(position = s1.route.last()), icon = finishIcon, title = "${texts.DETAIL_MAP_FINISH} 1", anchor = finishFlagAsset.anchor, infoWindowAnchor = Offset(0.5f, 0.0f))
                 }
                 if (s2.route.isNotEmpty()) {
-                    Marker(state = rememberMarkerState(position = s2.route.first()), icon = startIcon, title = "${texts.DETAIL_MAP_START} 2")
-                    Marker(state = rememberMarkerState(position = s2.route.last()), icon = finishIcon, title = "${texts.DETAIL_MAP_FINISH} 2", anchor = Offset(0.0f, 1.0f))
+                    Marker(state = rememberSyncedMarkerState(position = s2.route.first()), icon = startIcon, title = "${texts.DETAIL_MAP_START} 2")
+                    Marker(state = rememberSyncedMarkerState(position = s2.route.last()), icon = finishIcon, title = "${texts.DETAIL_MAP_FINISH} 2", anchor = finishFlagAsset.anchor, infoWindowAnchor = Offset(0.5f, 0.0f))
                 }
 
                 if (selectedIndex != null) {
@@ -692,6 +689,8 @@ fun FullScreenCompareMap(
         }
     }
 
+    val finishFlagAsset = rememberFinishFlagMarkerAsset()
+
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GoogleMap(
             modifier = Modifier.fillMaxSize(),
@@ -700,22 +699,18 @@ fun FullScreenCompareMap(
             onMapLoaded = { isMapLoaded = true }
         ) {
             val startIcon = remember { BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN) }
-            val finishIcon = remember {
-                val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.finish_flag)
-                val scaled = Bitmap.createScaledBitmap(bitmap, 100, 100, true)
-                BitmapDescriptorFactory.fromBitmap(scaled)
-            }
+            val finishIcon = remember(finishFlagAsset) { BitmapDescriptorFactory.fromBitmap(finishFlagAsset.bitmap) }
 
             Polyline(s1.route, color = Color1, width = 8f)
             Polyline(s2.route, color = Color2, width = 8f)
             
             if (s1.route.isNotEmpty()) {
-                Marker(state = rememberMarkerState(position = s1.route.first()), icon = startIcon, title = "${texts.DETAIL_MAP_START} 1")
-                Marker(state = rememberMarkerState(position = s1.route.last()), icon = finishIcon, title = "${texts.DETAIL_MAP_FINISH} 1", anchor = Offset(0.0f, 1.0f))
+                Marker(state = rememberSyncedMarkerState(position = s1.route.first()), icon = startIcon, title = "${texts.DETAIL_MAP_START} 1")
+                Marker(state = rememberSyncedMarkerState(position = s1.route.last()), icon = finishIcon, title = "${texts.DETAIL_MAP_FINISH} 1", anchor = finishFlagAsset.anchor, infoWindowAnchor = Offset(0.5f, 0.0f))
             }
             if (s2.route.isNotEmpty()) {
-                Marker(state = rememberMarkerState(position = s2.route.first()), icon = startIcon, title = "${texts.DETAIL_MAP_START} 2")
-                Marker(state = rememberMarkerState(position = s2.route.last()), icon = finishIcon, title = "${texts.DETAIL_MAP_FINISH} 2", anchor = Offset(0.0f, 1.0f))
+                Marker(state = rememberSyncedMarkerState(position = s2.route.first()), icon = startIcon, title = "${texts.DETAIL_MAP_START} 2")
+                Marker(state = rememberSyncedMarkerState(position = s2.route.last()), icon = finishIcon, title = "${texts.DETAIL_MAP_FINISH} 2", anchor = finishFlagAsset.anchor, infoWindowAnchor = Offset(0.5f, 0.0f))
             }
 
             if (selectedIndex != null) {
@@ -802,6 +797,8 @@ fun MapSmall(
         }
     }
 
+    val finishFlagAsset = rememberFinishFlagMarkerAsset(heightDp = MapMarkerHelper.COMPACT_FINISH_FLAG_HEIGHT)
+
     Box(modifier = modifier.clip(RoundedCornerShape(8.dp))) {
         GoogleMap(
             modifier = Modifier.fillMaxSize(), 
@@ -811,17 +808,13 @@ fun MapSmall(
             onMapLoaded = { isMapLoaded = true }
         ) {
             val startIcon = remember { BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN) }
-            val finishIcon = remember {
-                val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.finish_flag)
-                val scaled = Bitmap.createScaledBitmap(bitmap, 80, 80, true)
-                BitmapDescriptorFactory.fromBitmap(scaled)
-            }
+            val finishIcon = remember(finishFlagAsset) { BitmapDescriptorFactory.fromBitmap(finishFlagAsset.bitmap) }
 
             Polyline(route, color = color, width = 6f) 
             
             if (route.isNotEmpty()) {
-                Marker(state = rememberMarkerState(position = route.first()), icon = startIcon)
-                Marker(state = rememberMarkerState(position = route.last()), icon = finishIcon, anchor = Offset(0.0f, 1.0f))
+                Marker(state = rememberSyncedMarkerState(position = route.first()), icon = startIcon)
+                Marker(state = rememberSyncedMarkerState(position = route.last()), icon = finishIcon, anchor = finishFlagAsset.anchor, infoWindowAnchor = Offset(0.5f, 0.0f))
             }
 
             if (selectedIndex != null && selectedIndex in route.indices) {
