@@ -4,6 +4,25 @@ Wszystkie istotne zmiany w aplikacji SportApp (`:mobile` i `:wear`) są dokument
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-01
+
+### Dodano
+- Tryb **„Sport halowy” (`isIndoor`)** w definicjach sportów (`WorkoutDefinition`) oraz jako snapshot per trening (`WorkoutEntity`) w `:mobile` i `:wear`:
+  - Idempotentne migracje Room (`:mobile` `27 -> 28`, `:wear` `25 -> 26`, helper `addColumnIfNotExists`) z deterministycznym backfillem `BaseType.DEFAULT_INDOOR_BASE_TYPES` (`Bouldering`, `Treadmill`, `StrengthTraining`, `Yoga`, `IndoorCycling`, `SwimmingPool`, `RowingMachine`, `Elliptical`, `StairClimbingMachine`, `Pilates`, `Aerobics`, `Calisthenics`, `Dancing`, `CrossFit`, `TableTennis`, `Badminton`, `Squash`) oraz dopasowaniem historycznych treningów po znormalizowanych nazwach definicji (`Locale.ROOT` z pełną obsługą polskich znaków UTF-8).
+  - Checkbox **„Sport halowy”** z opisem w `WorkoutDefinitionEditScreen` (auto-podpowiedź wartości dla nowej definicji na podstawie `BaseType`, odpięcie automatycznego wymuszania `map` (GPS) przez sensory wysokości przy `isIndoor = true`) oraz tłumaczenia `DEF_INDOOR_SPORT` / `DEF_INDOOR_SPORT_DESC` we wszystkich 7 językach `MobileTexts`.
+  - Pełna propagacja `isIndoor` odporna na rolling upgrade `0.6.0 <-> 0.7.0` i minifikację R8 (`@SerializedName("isIndoor")`): `/workout_definitions` (z ochroną lokalnego `isIndoor` przed zaległym payloadem bez tego pola w `WearSyncService`), `/db_workouts/<id>`, `/mobile_workout_summaries/<startTime>` (z `existing.isIndoor || incoming.isIndoor` w obu `WorkoutDao`), format eksportu `.SAE` oraz `PhoneActiveSessionStore`.
+- Dedykowany **profil halowy barometru** w `ElevationProcessor` (`:mobile` i `:wear` 1:1), aktywowany wyłącznie dla `isIndoor && source == ElevationSource.BAROMETER`: `Median(3)`, szybkie `EMA (τ = 1.0 s)`, histereza `1.5 m` (`AppConstants.ELEVATION_THRESHOLD_INDOOR_BAROMETER`), asymetryczny limit prędkości pionowej (`+3.0 m/s` w górę / `-6.0 m/s` w dół) i wyłączone bramkowanie postoju — z zachowaniem **100% niezmienionego algorytmu outdoor (`3.0 m`) i GPS-only (`5.0 m`)**.
+- **Fallback barometru bez fixu GPS** w `AltitudeManager` (`:wear` i `:mobile` 1:1): natychmiastowe kotwiczenie wysokości względnej od `0.0 m` (lub ostatniej znanej wysokości po crash recovery), pełny early-return w `setGpsAltitude()` (blokujący skoki wysokości GPS i kompensację dryftu GPS w trybie względnym), wyłączenie kalibracyjnego GPS oraz wymogu `ACCESS_FINE_LOCATION` w `WorkoutHardwarePlanner`, `WorkoutPermissionManager` i `PhoneSensorCapabilityResolver` dla sportów halowych bez mapy/trasy GPS, a także rozdzielenie `useBarometerForAltitude` w `:mobile` chroniące treningi pressure-only.
+- Jednorazowa, bezpieczna **migracja historycznych treningów halowych v2** (`TARGET_MIGRATION_VERSION = 2` w `ElevationMigrationManager` `:mobile` i `WearElevationMigrationManager` `:wear`): filtrowanie kandydatów `isIndoor = 1` przed utworzeniem kopii zapasowej `pre_migration_v2.json` dla aktualizacji `v1 -> v2`, przeliczenie obu profili w ścieżce `v0 -> v2`, weryfikacja spójności po zapisie i atomowy rollback 1:1.
+- Nowe i rozszerzone testy jednostkowe, Room i Compose UI (`DatabaseMigration27To28Test`, `DatabaseMigration25To26Test`, `WorkoutDefinitionEditScreenUiTest`, rozszerzone `ElevationProcessorTest`, `AltitudeManagerTest`, `ElevationMigrationManagerTest`, `WearElevationMigrationManagerTest`, `ElevationAndRecalculationTest`, `PhoneWorkoutTest`, `WorkoutSensorActivationTest`, `OrphanedWorkoutRecoveryTest`, `WearPhoneSyncProtocolTest`, `MobileSummarySyncTest`, `GsonSerializationRoundTripTest` — `284/284` zielonych: `207` `:mobile`, `77` `:wear`).
+
+### Zmieniono
+- Podniesiono wersję aplikacji w `gradle.properties` do `0.7.0` (`APP_BASE_VERSION_CODE=8`: `:mobile = 10008`, `:wear = 20008`).
+
+### Naprawiono
+- Zerowanie sumy przewyższeń (`totalAscent` / `totalDescent = 0`) podczas krótkich, kilkusekundowych wstawek boulderowych (~`2–3 m` wysokości i szybkie odpadnięcia od ściany) oraz degradację batchowego `inferSourceFromPoints(points, isIndoor)` do progu GPS (`5.0 m`) w sesjach halowych bez zapisanej kolumny `pressure`.
+- Wyciek wysokości z GPS przy `isIndoor = true` i braku sprzętowego barometru (`elevationSource = NONE` w `WorkoutService` i `PhoneWorkoutService`) oraz kosmetyczne wyświetlanie `"-0 m"` dla wysokości z zakresu `(-0.5, 0.0)` w `LiveMetricsCodec`, `DynamicWorkoutScreen` i `PhoneWorkoutLogger`.
+
 ## [0.6.0] - 2026-12-30
 
 ### Dodano
