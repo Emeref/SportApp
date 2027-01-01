@@ -266,4 +266,172 @@ class WearElevationMigrationManagerTest {
         assertNull(db.workoutDao().getWorkoutById(deletedId))
         assertTrue(db.workoutDao().getPointsForWorkout(deletedId).isEmpty())
     }
+
+    @Test
+    fun `wear v1 to v2 migrates only indoor workouts and excludes outdoor from pre_migration_v2 backup`() = runBlocking {
+        storedVersion = 1
+
+        val outdoorId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Spacer",
+                baseType = "Walking",
+                startTime = 1_703_500_000_000L,
+                durationFormatted = "01:00",
+                durationSeconds = 60L,
+                totalAscent = 15.5,
+                totalDescent = 14.5,
+                isIndoor = false,
+                isSynced = true,
+                isFinished = true
+            )
+        )
+        db.workoutDao().insertPoints(createNoisyPoints(outdoorId, 60))
+
+        val indoorId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Wspinaczka ",
+                baseType = "Bouldering",
+                startTime = 1_703_510_000_000L,
+                durationFormatted = "00:15",
+                durationSeconds = 15L,
+                totalAscent = 0.0,
+                totalDescent = 0.0,
+                isIndoor = true,
+                isSynced = true,
+                isFinished = true
+            )
+        )
+        val alts = listOf(0.0, 0.0, 0.0, 0.0, 0.7, 1.4, 2.1, 2.9, 2.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        db.workoutDao().insertPoints(
+            alts.mapIndexed { idx, alt ->
+                WorkoutPointEntity(
+                    workoutId = indoorId,
+                    time = String.format(Locale.US, "00:00:%02d", idx),
+                    latitude = null,
+                    longitude = null,
+                    bpm = 132,
+                    steps = 0,
+                    stepsMin = null,
+                    distanceSteps = null,
+                    distanceGps = null,
+                    speedGps = null,
+                    speedSteps = null,
+                    altitude = alt,
+                    totalAscent = 0.0,
+                    totalDescent = 0.0,
+                    calorieMin = 5.0,
+                    calorieSum = idx * 0.1,
+                    pressure = null
+                )
+            }
+        )
+
+        var backupText: String? = null
+        val manager = WearElevationMigrationManager(
+            context = context,
+            workoutDao = db.workoutDao(),
+            settingsManager = settingsManager,
+            postWriteHook = { id ->
+                if (id == indoorId) {
+                    val file = File(
+                        File(context.filesDir, WearElevationMigrationManager.BACKUP_DIR_NAME),
+                        "pre_migration_v2.json"
+                    )
+                    backupText = file.takeIf { it.exists() }?.readText()
+                }
+            }
+        )
+
+        val report = manager.runMigrationIfNeeded()
+        assertNotNull(report)
+        assertEquals(1, report!!.recalculatedCount)
+        assertEquals(1, report.skippedCount)
+        assertTrue(report.failedWorkoutIds.isEmpty())
+        assertEquals(WearElevationMigrationManager.TARGET_MIGRATION_VERSION, storedVersion)
+
+        // Outdoor untouched & absent from backup
+        assertEquals(15.5, db.workoutDao().getWorkoutById(outdoorId)!!.totalAscent ?: 0.0, 0.001)
+        assertNotNull(backupText)
+        assertTrue(backupText!!.contains("Wspinaczka "))
+        assertTrue(!backupText!!.contains("\"Spacer\""))
+
+        // Indoor bouldering recalculated
+        val indoorAfter = db.workoutDao().getWorkoutById(indoorId)!!
+        assertTrue("Expected Wear migrated indoor ascent >= 2.5m, got ${indoorAfter.totalAscent}", (indoorAfter.totalAscent ?: 0.0) >= 2.5)
+        assertTrue("Expected Wear migrated indoor descent >= 2.5m, got ${indoorAfter.totalDescent}", (indoorAfter.totalDescent ?: 0.0) >= 2.5)
+        assertTrue("isSynced must remain true after Wear migration", indoorAfter.isSynced)
+    }
+
+    @Test
+    fun `wear v0 to v2 migrates both noisy outdoor and indoor bouldering with their respective profiles`() = runBlocking {
+        storedVersion = 0
+
+        val outdoorId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Spacer",
+                baseType = "Walking",
+                startTime = 1_703_600_000_000L,
+                durationFormatted = "01:00",
+                durationSeconds = 60L,
+                totalAscent = 65.0,
+                totalDescent = 64.0,
+                isIndoor = false,
+                isSynced = true,
+                isFinished = true
+            )
+        )
+        db.workoutDao().insertPoints(createNoisyPoints(outdoorId, 60))
+
+        val indoorId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Wspinaczka ",
+                baseType = "Bouldering",
+                startTime = 1_703_610_000_000L,
+                durationFormatted = "00:15",
+                durationSeconds = 15L,
+                totalAscent = 0.0,
+                totalDescent = 0.0,
+                isIndoor = true,
+                isSynced = true,
+                isFinished = true
+            )
+        )
+        val alts = listOf(0.0, 0.0, 0.0, 0.0, 0.7, 1.4, 2.1, 2.9, 2.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        db.workoutDao().insertPoints(
+            alts.mapIndexed { idx, alt ->
+                WorkoutPointEntity(
+                    workoutId = indoorId,
+                    time = String.format(Locale.US, "00:00:%02d", idx),
+                    latitude = null,
+                    longitude = null,
+                    bpm = 132,
+                    steps = 0,
+                    stepsMin = null,
+                    distanceSteps = null,
+                    distanceGps = null,
+                    speedGps = null,
+                    speedSteps = null,
+                    altitude = alt,
+                    totalAscent = 0.0,
+                    totalDescent = 0.0,
+                    calorieMin = 5.0,
+                    calorieSum = idx * 0.1,
+                    pressure = null
+                )
+            }
+        )
+
+        val manager = WearElevationMigrationManager(
+            context = context,
+            workoutDao = db.workoutDao(),
+            settingsManager = settingsManager
+        )
+
+        val report = manager.runMigrationIfNeeded()
+        assertNotNull(report)
+        assertEquals(2, report!!.recalculatedCount)
+        assertTrue(report.failedWorkoutIds.isEmpty())
+        assertEquals(0.0, db.workoutDao().getWorkoutById(outdoorId)!!.totalAscent ?: -1.0, 0.01)
+        assertTrue((db.workoutDao().getWorkoutById(indoorId)!!.totalAscent ?: 0.0) >= 2.5)
+    }
 }

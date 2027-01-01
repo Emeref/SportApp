@@ -33,7 +33,8 @@ data class PhoneHardwarePlan(
     val useGpsForAltitude: Boolean,
     val useStepCounter: Boolean,
     val needsLocationPermissionWarning: Boolean,
-    val needsActivityPermissionWarning: Boolean
+    val needsActivityPermissionWarning: Boolean,
+    val useBarometerForAltitude: Boolean = useBarometer
 ) {
     val needsGps: Boolean get() = useGpsTrack || useGpsForAltitude
 }
@@ -87,8 +88,9 @@ object PhoneSensorCapabilityResolver {
 
         val useGpsTrack = wantsGpsTrack && capabilities.canTrackGps
         val useBarometer = (wantsElevation || wantsPressure) && capabilities.canTrackBarometer
-        // GPS używany do wysokości albo do kalibracji barometru (3 fixy), albo jako fallback bez barometru
-        val useGpsForAltitude = wantsElevation && capabilities.canTrackGps
+        val useBarometerForAltitude = wantsElevation && capabilities.canTrackBarometer
+        // GPS używany do wysokości tylko poza halą (kalibracja barometru z 3 fixów lub fallback bez barometru)
+        val useGpsForAltitude = wantsElevation && capabilities.canTrackGps && !definition.isIndoor
         val useStepCounter = wantsSteps && capabilities.canTrackSteps
 
         return PhoneHardwarePlan(
@@ -96,9 +98,10 @@ object PhoneSensorCapabilityResolver {
             useBarometer = useBarometer,
             useGpsForAltitude = useGpsForAltitude,
             useStepCounter = useStepCounter,
-            needsLocationPermissionWarning = (wantsGpsTrack || (wantsElevation && !capabilities.hasBarometer)) &&
+            needsLocationPermissionWarning = (wantsGpsTrack || (wantsElevation && !definition.isIndoor && !capabilities.hasBarometer)) &&
                 capabilities.hasGpsHardware && !capabilities.hasLocationPermission,
-            needsActivityPermissionWarning = wantsSteps && capabilities.hasStepCounter && !capabilities.hasActivityRecognitionPermission
+            needsActivityPermissionWarning = wantsSteps && capabilities.hasStepCounter && !capabilities.hasActivityRecognitionPermission,
+            useBarometerForAltitude = useBarometerForAltitude
         )
     }
 }

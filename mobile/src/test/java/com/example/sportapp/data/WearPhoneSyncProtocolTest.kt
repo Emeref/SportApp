@@ -292,4 +292,48 @@ class WearPhoneSyncProtocolTest {
             tempFile.delete()
         }
     }
+
+    @Test
+    fun `watch to mobile sync persists isIndoor=true and preserves it on legacy re-sync without isIndoor key`() = runBlocking {
+        val indoorWatchWorkout = WorkoutEntity(
+            id = 55L,
+            activityName = "Wspinaczka ",
+            baseType = BaseType.BOULDERING,
+            startTime = 1_705_000_000_000L,
+            durationFormatted = "00:30:00",
+            durationSeconds = 1800L,
+            totalAscent = 31.0,
+            totalDescent = 31.0,
+            isIndoor = true,
+            isFinished = true
+        )
+        val payloadBytes = streamWatchPayloadToBytes(indoorWatchWorkout, emptyList())
+        val firstAck = processor.processAssetStream(ByteArrayInputStream(payloadBytes), fallbackWearId = 55L)
+        val saved = phoneDb.workoutDao().getWorkoutById(firstAck.localWorkoutId)!!
+        assertTrue("Synced indoor watch workout must persist isIndoor=true", saved.isIndoor)
+
+        // Legacy 0.6.0 watch re-sync JSON missing "isIndoor" key -> must NOT wipe existing isIndoor=true
+        val legacyJson = """
+            {
+              "workout": {
+                "id": 55,
+                "activityName": "Wspinaczka ",
+                "baseType": "Bouldering",
+                "startTime": 1705000000000,
+                "durationFormatted": "00:30:00",
+                "durationSeconds": 1800,
+                "totalAscent": 31.0,
+                "totalDescent": 31.0,
+                "isFinished": true
+              },
+              "points": []
+            }
+        """.trimIndent()
+        val secondAck = processor.processAssetStream(ByteArrayInputStream(legacyJson.toByteArray()), fallbackWearId = 55L)
+        assertEquals(firstAck.localWorkoutId, secondAck.localWorkoutId)
+        assertTrue(
+            "Legacy re-sync without isIndoor must preserve existing isIndoor=true",
+            phoneDb.workoutDao().getWorkoutById(secondAck.localWorkoutId)!!.isIndoor
+        )
+    }
 }

@@ -315,4 +315,187 @@ class ElevationProcessorTest {
         assertEquals(ascentBeforePause, logger.currentTotalAscent, 0.01)
         assertEquals(0.0, logger.currentTotalDescent, 0.01)
     }
+
+    @Test
+    fun `indoor barometer 3-value BVA around 1_5m threshold (pure hysteresis and EMA settled)`() {
+        // 1. Czysta histereza (EMA wyłączone): 1.49 -> 0.0, 1.50 -> >= 1.50, 1.51 -> >= 1.51
+        val pureBelow = ElevationProcessor(
+            source = ElevationSource.BAROMETER,
+            baseType = "Bouldering",
+            isIndoor = true,
+            emaTimeConstantSeconds = 0.0
+        )
+        repeat(5) { pureBelow.addSample(0.0) }
+        repeat(5) { pureBelow.addSample(1.49) }
+        assertEquals(0.0, pureBelow.totalAscent, 0.01)
+
+        val pureExact = ElevationProcessor(
+            source = ElevationSource.BAROMETER,
+            baseType = "Bouldering",
+            isIndoor = true,
+            emaTimeConstantSeconds = 0.0
+        )
+        repeat(5) { pureExact.addSample(0.0) }
+        repeat(5) { pureExact.addSample(1.50) }
+        assertEquals(1.50, pureExact.totalAscent, 0.01)
+
+        val pureAbove = ElevationProcessor(
+            source = ElevationSource.BAROMETER,
+            baseType = "Bouldering",
+            isIndoor = true,
+            emaTimeConstantSeconds = 0.0
+        )
+        repeat(5) { pureAbove.addSample(0.0) }
+        repeat(5) { pureAbove.addSample(1.51) }
+        assertEquals(1.51, pureAbove.totalAscent, 0.01)
+
+        // 2. Pełny profil halowy (Median(3) + EMA tau=1.0s): 1.4m -> 0.0m, 1.6m -> >= 1.5m po ustabilizowaniu EMA
+        val emaBelow = ElevationProcessor(source = ElevationSource.BAROMETER, baseType = "Bouldering", isIndoor = true)
+        repeat(5) { emaBelow.addSample(100.0) }
+        repeat(15) { emaBelow.addSample(101.4) }
+        assertEquals(0.0, emaBelow.totalAscent, 0.01)
+
+        val emaAbove = ElevationProcessor(source = ElevationSource.BAROMETER, baseType = "Bouldering", isIndoor = true)
+        repeat(5) { emaAbove.addSample(100.0) }
+        repeat(15) { emaAbove.addSample(101.6) }
+        assertTrue("Expected indoor ascent >= 1.5m for 1.6m climb, got ${emaAbove.totalAscent}", emaAbove.totalAscent >= 1.5)
+    }
+
+    @Test
+    fun `indoor bouldering captures short 3-4s climbs and fast falls while rejecting arm raise and 1s spikes`() {
+        // 4s boulder +3.0m + 1s na topie + 1s odpadnięcia (-3.0 m/s)
+        val fastBoulder = ElevationProcessor(source = ElevationSource.BAROMETER, baseType = "Bouldering", isIndoor = true)
+        val series4s = listOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.75, 1.5, 2.25, 3.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        series4s.forEach { fastBoulder.addSample(it, dtSeconds = 1.0, isMoving = false) }
+        assertTrue("Expected >= 2.7m ascent on 4s 3m boulder, got ${fastBoulder.totalAscent}", fastBoulder.totalAscent >= 2.7)
+        assertTrue("Expected >= 2.7m descent on 1s fall, got ${fastBoulder.totalDescent}", fastBoulder.totalDescent >= 2.7)
+
+        // 3s szybka próba +2.5m z 0s zatrzymania na topie + natychmiastowy lot -2.5m w 1s
+        val noDwell = ElevationProcessor(source = ElevationSource.BAROMETER, baseType = "Bouldering", isIndoor = true)
+        val series3s = listOf(0.0, 0.0, 0.0, 0.0, 0.8, 1.7, 2.5, 0.0, 0.0, 0.0, 0.0, 0.0)
+        series3s.forEach { noDwell.addSample(it, dtSeconds = 1.0, isMoving = false) }
+        assertTrue("Expected > 1.5m ascent on 3s no-dwell boulder, got ${noDwell.totalAscent}", noDwell.totalAscent > 1.5)
+        assertTrue("Expected > 1.5m descent on immediate fall, got ${noDwell.totalDescent}", noDwell.totalDescent > 1.5)
+
+        // Zeskok z 4.5m w 1s (-4.5 m/s) mieści się w asymetrycznym limicie -6.0 m/s
+        val highFall = ElevationProcessor(source = ElevationSource.BAROMETER, baseType = "Bouldering", isIndoor = true)
+        repeat(5) { highFall.addSample(0.0) }
+        for (s in 1..6) highFall.addSample(s * 0.75) // +4.5m
+        repeat(3) { highFall.addSample(4.5) }
+        repeat(6) { highFall.addSample(0.0) } // -4.5 m/s w 1 s
+        assertTrue("Expected >= 4.2m ascent, got ${highFall.totalAscent}", highFall.totalAscent >= 4.2)
+        assertTrue("Expected >= 4.2m descent on -4.5 m/s fall, got ${highFall.totalDescent}", highFall.totalDescent >= 4.2)
+
+        // Zejście poniżej poziomu startu (0.0m -> -3.0m -> 0.0m, np. schody w dół i powrót)
+        val belowZero = ElevationProcessor(source = ElevationSource.BAROMETER, baseType = "StairClimbing", isIndoor = true)
+        repeat(5) { belowZero.addSample(0.0) }
+        repeat(8) { belowZero.addSample(-3.0) }
+        repeat(8) { belowZero.addSample(0.0) }
+        assertTrue("Expected >= 2.7m descent below zero, got ${belowZero.totalDescent}", belowZero.totalDescent >= 2.7)
+        assertTrue("Expected >= 2.7m ascent back to zero, got ${belowZero.totalAscent}", belowZero.totalAscent >= 2.7)
+
+        // Odporność na ruch nadgarstka (+1.2m), pojedynczą 1s szpilkę (+2.5m) i płaski trening siłowy (+/-1.0m)
+        val noise = ElevationProcessor(source = ElevationSource.BAROMETER, baseType = "StrengthTraining", isIndoor = true)
+        repeat(5) { noise.addSample(0.0) }
+        repeat(3) {
+            repeat(15) { noise.addSample(1.2) }
+            repeat(10) { noise.addSample(0.0) }
+        }
+        noise.addSample(2.5) // pojedyncza 1s szpilka drzwi/klimatyzacji
+        repeat(10) { i -> noise.addSample(if (i % 2 == 0) 1.0 else -1.0) }
+        assertEquals(0.0, noise.totalAscent, 0.01)
+        assertEquals(0.0, noise.totalDescent, 0.01)
+    }
+
+    @Test
+    fun `indoor source inference uses barometer without pressure column while GPS-only indoor keeps 5m threshold`() {
+        val climbPointsNoPressure = (0 until 25).map { sec ->
+            val alt = when {
+                sec < 5 -> 140.0
+                sec < 12 -> 140.0 + (sec - 4) * 0.4 // +2.8 m
+                sec < 15 -> 142.8
+                else -> 140.0
+            }
+            WorkoutPointEntity(
+                workoutId = 1L,
+                time = String.format(java.util.Locale.US, "00:00:%02d", sec),
+                latitude = null,
+                longitude = null,
+                bpm = 120,
+                steps = 0,
+                stepsMin = null,
+                distanceSteps = null,
+                distanceGps = null,
+                speedGps = null,
+                speedSteps = null,
+                altitude = alt,
+                totalAscent = 0.0,
+                totalDescent = 0.0,
+                calorieMin = 5.0,
+                calorieSum = 1.0,
+                pressure = null
+            )
+        }
+
+        // Indoor -> BAROMETER nawet bez kolumny pressure -> 2.8m boulder zostaje zaliczony
+        val indoorRes = ElevationProcessor.processPoints(climbPointsNoPressure, baseType = "Bouldering", isIndoor = true)
+        assertEquals(ElevationSource.BAROMETER, indoorRes.source)
+        assertTrue("Expected indoor boulder >= 2.3m, got ${indoorRes.totalAscent}", indoorRes.totalAscent >= 2.3)
+        assertTrue("Expected indoor descent >= 2.3m, got ${indoorRes.totalDescent}", indoorRes.totalDescent >= 2.3)
+
+        // Outdoor bez pressure -> nadal GPS (5.0m) -> 2.8m ignorowane
+        val outdoorRes = ElevationProcessor.processPoints(climbPointsNoPressure, baseType = "Bouldering", isIndoor = false)
+        assertEquals(ElevationSource.GPS, outdoorRes.source)
+        assertEquals(0.0, outdoorRes.totalAscent, 0.01)
+
+        // Jawne źródło GPS mimo isIndoor=true MUSI zachować pełny próg 5.0m GPS (brak degradacji na szum GPS)
+        val indoorGps = ElevationProcessor(source = ElevationSource.GPS, baseType = "Bouldering", isIndoor = true)
+        repeat(10) { indoorGps.addSample(200.0) }
+        repeat(15) { indoorGps.addSample(203.8) }
+        repeat(15) { indoorGps.addSample(200.0) }
+        assertEquals(0.0, indoorGps.totalAscent, 0.01)
+        assertEquals(0.0, indoorGps.totalDescent, 0.01)
+    }
+
+    @Test
+    fun `live indoor WorkoutLogger and batch WorkoutMath produce identical ascent and descent`() = runBlocking {
+        val dao = mockk<WorkoutDao>(relaxed = true)
+        val sensors = listOf(
+            SensorConfig(WorkoutSensor.ALTITUDE.id, isVisible = true, isRecording = true),
+            SensorConfig(WorkoutSensor.TOTAL_ASCENT.id, isVisible = true, isRecording = true),
+            SensorConfig(WorkoutSensor.TOTAL_DESCENT.id, isVisible = true, isRecording = true)
+        )
+        val logger = WorkoutLogger(
+            workoutDao = dao,
+            workoutId = 88L,
+            healthData = HealthData(),
+            sensorConfigs = sensors,
+            baseType = "Bouldering",
+            elevationSource = ElevationSource.BAROMETER,
+            isIndoor = true
+        )
+
+        val alts = listOf(
+            0.0, 0.0, 0.0, 0.0,
+            0.6, 1.3, 2.0, 2.8, 2.9, 2.9,
+            0.1, 0.0, 0.0, 0.0, 0.0,
+            0.8, 1.7, 2.6, 3.1, 3.1,
+            0.2, 0.0, 0.0, 0.0, 0.0
+        )
+        val logged = alts.mapIndexed { idx, alt ->
+            logger.logData(durationSeconds = (idx + 1).toLong(), wysokosc = alt, pressure = null)
+        }
+        val batch = WorkoutMath.calculateSessionStats(
+            points = logged,
+            durationSeconds = alts.size.toLong(),
+            totalDistanceMeters = 0.0,
+            totalSteps = 0,
+            baseType = "Bouldering",
+            elevationSource = ElevationSource.BAROMETER,
+            isIndoor = true
+        )
+        assertEquals(logger.currentTotalAscent, batch.totalAscent, 0.05)
+        assertEquals(logger.currentTotalDescent, batch.totalDescent, 0.05)
+        assertTrue("Expected ~5.8m total indoor ascent across 2 climbs, got ${batch.totalAscent}", batch.totalAscent in 5.0..6.5)
+    }
 }

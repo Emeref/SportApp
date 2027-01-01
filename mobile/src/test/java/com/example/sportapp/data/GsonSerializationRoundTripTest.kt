@@ -155,5 +155,33 @@ class GsonSerializationRoundTripTest {
         val upload = gson.fromJson("""{"id":55,"status":"Your activity is still being processed.","error":null}""", StravaUploadResponse::class.java)
         assertEquals(55L, upload.id)
         assertEquals("Your activity is still being processed.", upload.status)
+
+        // Indoor flag round-trip & legacy JSON without isIndoor key
+        val indoorDef = WorkoutDefinition(
+            id = 9L,
+            name = "Wspinaczka",
+            iconName = "Terrain",
+            sensors = listOf(SensorConfig(WorkoutSensor.ALTITUDE.id, true, true)),
+            baseType = BaseType.BOULDERING,
+            isIndoor = true
+        )
+        assertEquals(indoorDef, gson.fromJson(gson.toJson(indoorDef), WorkoutDefinition::class.java))
+        val legacyDef = gson.fromJson(
+            """{"id":9,"name":"Wspinaczka","iconName":"Terrain","sensors":[],"baseType":"Bouldering"}""",
+            WorkoutDefinition::class.java
+        )
+        assertEquals(false, legacyDef.isIndoor)
+
+        val indoorWorkout = workout.copy(baseType = BaseType.BOULDERING, isIndoor = true)
+        assertEquals(indoorWorkout, gson.fromJson(gson.toJson(indoorWorkout), WorkoutEntity::class.java))
+        val legacyWorkout = gson.fromJson(
+            """{"id":1,"activityName":"Spacer","baseType":"Walking","startTime":1000,"durationFormatted":"00:10:00","durationSeconds":600}""",
+            WorkoutEntity::class.java
+        )
+        assertEquals(false, legacyWorkout.isIndoor)
+
+        val summaryDto = MobileWorkoutSummarySyncManager.toDto(indoorWorkout)
+        assertEquals(true, summaryDto.isIndoor)
+        assertEquals(summaryDto, gson.fromJson(gson.toJson(summaryDto), WorkoutSummarySyncDto::class.java))
     }
 }

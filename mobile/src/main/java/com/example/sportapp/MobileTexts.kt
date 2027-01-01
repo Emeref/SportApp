@@ -268,6 +268,8 @@ interface MobileTexts {
     val DEF_VISIBILITY: String
     val DEF_RECORD: String
     val DEF_BASE_TYPE: String
+    val DEF_INDOOR_SPORT: String
+    val DEF_INDOOR_SPORT_DESC: String
     val DEF_FINISH: String
     val DEF_SELECT_ICON_TITLE: String
     

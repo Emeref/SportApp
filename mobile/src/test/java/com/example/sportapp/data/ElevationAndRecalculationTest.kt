@@ -163,4 +163,175 @@ class ElevationAndRecalculationTest {
         // Inny datum (WGS84) nie nadpisuje ustalonego MSL
         assertEquals(225.0, manager.setGpsAltitude(265.0, verticalAccuracyMeters = 5.0f, isMsl = false) ?: 0.0, 0.01)
     }
+
+    @Test
+    fun `trimWorkout on indoor bouldering workout without pressure preserves 2_8m boulder climbs`() = runBlocking {
+        val workoutId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Wspinaczka ",
+                baseType = BaseType.BOULDERING,
+                startTime = 1_702_300_000_000L,
+                durationFormatted = "00:35",
+                durationSeconds = 35L,
+                totalAscent = 0.0,
+                totalDescent = 0.0,
+                isIndoor = true,
+                isFinished = true
+            )
+        )
+        val alts = listOf(
+            // 5s padding before trim
+            0.0, 0.0, 0.0, 0.0, 0.0,
+            // trimmed region: 5s mat -> 2.8m climb -> 1s fall -> mat
+            0.0, 0.0, 0.0, 0.0, 0.0,
+            0.7, 1.4, 2.1, 2.8, 2.8, 0.0, 0.0, 0.0, 0.0, 0.0,
+            // second 2.6m climb
+            0.7, 1.4, 2.0, 2.6, 2.6, 0.0, 0.0, 0.0, 0.0, 0.0,
+            // 5s padding after trim
+            0.0, 0.0, 0.0, 0.0, 0.0
+        )
+        val pts = alts.mapIndexed { sec, alt ->
+            WorkoutPointEntity(
+                workoutId = workoutId,
+                time = String.format(Locale.US, "00:00:%02d", sec),
+                latitude = null,
+                longitude = null,
+                bpm = 125,
+                steps = 0,
+                stepsMin = null,
+                distanceSteps = null,
+                distanceGps = null,
+                speedGps = null,
+                speedSteps = null,
+                altitude = alt,
+                totalAscent = 0.0,
+                totalDescent = 0.0,
+                calorieMin = 5.0,
+                calorieSum = sec * 0.08,
+                pressure = null
+            )
+        }
+        db.workoutDao().insertPoints(pts)
+        val saved = db.workoutDao().getPointsForWorkout(workoutId)
+        val workout = db.workoutDao().getWorkoutById(workoutId)!!
+
+        repository.trimWorkout(workout, saved[5].id, saved[29].id)
+
+        val trimmed = db.workoutDao().getWorkoutById(workoutId)!!
+        assertTrue(trimmed.isIndoor)
+        assertTrue("Expected trimmed indoor ascent >= 4.5m, got ${trimmed.totalAscent}", (trimmed.totalAscent ?: 0.0) >= 4.5)
+        assertTrue("Expected trimmed indoor descent >= 4.5m, got ${trimmed.totalDescent}", (trimmed.totalDescent ?: 0.0) >= 4.5)
+    }
+
+    @Test
+    fun `mobile SessionRepository and ElevationProcessor match indoor profile while keeping GPS indoor at 5m`() {
+        val points = listOf(0.0, 0.0, 0.0, 0.0, 0.75, 1.5, 2.25, 3.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0).mapIndexed { i, alt ->
+            WorkoutPointEntity(
+                workoutId = 1L,
+                time = String.format(Locale.US, "00:00:%02d", i),
+                latitude = null,
+                longitude = null,
+                bpm = 120,
+                steps = null,
+                stepsMin = null,
+                distanceSteps = null,
+                distanceGps = null,
+                speedGps = null,
+                speedSteps = null,
+                altitude = alt,
+                totalAscent = 0.0,
+                totalDescent = 0.0,
+                calorieMin = 5.0,
+                calorieSum = 1.0,
+                pressure = null
+            )
+        }
+        val indoorWorkout = WorkoutEntity(
+            id = 1L,
+            activityName = "Wspinaczka ",
+            baseType = BaseType.BOULDERING,
+            startTime = 1_702_400_000_000L,
+            durationFormatted = "00:14",
+            durationSeconds = 14L,
+            isIndoor = true
+        )
+        val sessionRepo = SessionRepository(db.workoutDao())
+        val data = sessionRepo.calculateSessionData(indoorWorkout, points)
+        assertTrue("Expected SessionRepository indoor ascent >= 2.7m, got ${data.totalAscent}", data.totalAscent >= 2.7)
+        assertTrue("Expected SessionRepository indoor descent >= 2.7m, got ${data.totalDescent}", data.totalDescent >= 2.7)
+
+        // Indoor + explicit GPS source keeps 5m GPS threshold
+        val gpsSeries = ElevationProcessor.processPoints(points, baseType = BaseType.BOULDERING, sourceOverride = ElevationSource.GPS, isIndoor = true)
+        assertEquals(0.0, gpsSeries.totalAscent, 0.01)
+    }
+
+    @Test
+    fun `mobile AltitudeManager relative barometer mode anchors at 0m and blocks 50 GPS fixes from jumping or drifting`() {
+        val manager = AltitudeManager()
+        manager.reset(hasBarometer = true, relativeBarometerMode = true, initialReferenceAltitude = 0.0)
+        assertTrue(manager.isRelativeMode())
+
+        val initial = manager.processPressure(1013.25f)
+        assertEquals(0.0, initial ?: -999.0, 0.01)
+        assertTrue(manager.isCalibrated())
+        val lockedOffset = manager.getOffset()
+
+        repeat(50) {
+            val res = manager.setGpsAltitude(150.0, verticalAccuracyMeters = 5.0f, isMsl = true)
+            assertEquals(0.0, res ?: -999.0, 0.01)
+        }
+        assertEquals(lockedOffset, manager.getOffset(), 0.00001)
+
+        repeat(5) { manager.processPressure(1012.89f) }
+        assertTrue((manager.currentAltitude ?: 0.0) in 2.6..3.4)
+
+        manager.reset(hasBarometer = false, relativeBarometerMode = true)
+        assertTrue(!manager.isRelativeMode())
+        assertNull(manager.processPressure(1013.25f))
+    }
+
+    @Test
+    fun `ExportImportManager SAE round-trip preserves isIndoor=true and imports legacy SAE without isIndoor as false`() = runBlocking {
+        val exportImportManager = ExportImportManager(
+            context = context,
+            repository = repository,
+            workoutDao = db.workoutDao()
+        )
+        val originalId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Wspinaczka ",
+                baseType = BaseType.BOULDERING,
+                startTime = 1_702_950_000_000L,
+                durationFormatted = "00:10:00",
+                durationSeconds = 600L,
+                totalAscent = 28.5,
+                totalDescent = 28.0,
+                isIndoor = true,
+                isFinished = true
+            )
+        )
+        val saeJson = exportImportManager.exportToSae(originalId)
+        assertTrue("Exported SAE must encode non-default isIndoor=true", saeJson.contains("\"isIndoor\": true"))
+
+        val reimportedId = exportImportManager.importFromSaeStream(ByteArrayInputStream(saeJson.toByteArray()))
+        val reimported = db.workoutDao().getWorkoutById(reimportedId)!!
+        assertTrue("Re-imported SAE workout must preserve isIndoor=true", reimported.isIndoor)
+        assertEquals(28.5, reimported.totalAscent ?: 0.0, 0.01)
+
+        // Legacy SAE file from 0.6.0 without "isIndoor" key defaults cleanly to false
+        val legacySae = """
+            {
+              "workout": {
+                "activityName": "Spacer",
+                "baseType": "Walking",
+                "startTime": 1702960000000,
+                "durationFormatted": "00:15:00",
+                "durationSeconds": 900
+              },
+              "points": []
+            }
+        """.trimIndent()
+        val legacyId = exportImportManager.importFromSaeStream(ByteArrayInputStream(legacySae.toByteArray()))
+        assertTrue(!db.workoutDao().getWorkoutById(legacyId)!!.isIndoor)
+    }
 }

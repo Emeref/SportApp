@@ -86,7 +86,7 @@ class DatabaseMigration26To27Test {
         bootstrapDb.close()
 
         val migratedDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_26_27)
+            .addMigrations(AppDatabase.MIGRATION_26_27, AppDatabase.MIGRATION_27_28)
             .allowMainThreadQueries()
             .build()
 

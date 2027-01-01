@@ -279,6 +279,8 @@ object TextsMobilePT : MobileTexts {
     override val DEF_VISIBILITY = "Visibilidade"
     override val DEF_RECORD = "Gravar"
     override val DEF_BASE_TYPE = "Tipo base"
+    override val DEF_INDOOR_SPORT = "Desporto indoor"
+    override val DEF_INDOOR_SPORT_DESC = "Sem vento: desnível mais sensível (desde 1,5 m) e barómetro sem GPS"
     override val DEF_FINISH = "Concluir"
     override val DEF_SELECT_ICON_TITLE = "Escolher ícone"
 

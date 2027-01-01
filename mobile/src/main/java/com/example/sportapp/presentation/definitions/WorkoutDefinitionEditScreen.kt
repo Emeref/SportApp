@@ -1,6 +1,7 @@
 package com.example.sportapp.presentation.definitions
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -14,6 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -42,6 +45,8 @@ fun WorkoutDefinitionEditScreen(
     }
     var iconName by remember(existingDefinition) { mutableStateOf(existingDefinition?.iconName ?: "DirectionsRun") }
     var baseType by remember(existingDefinition) { mutableStateOf(existingDefinition?.baseType ?: BaseType.OTHER) }
+    var isIndoor by remember(existingDefinition) { mutableStateOf(existingDefinition?.isIndoor ?: false) }
+    var userTouchedIndoor by remember(existingDefinition) { mutableStateOf(false) }
     var autoLapDistance by remember(existingDefinition) { mutableStateOf(existingDefinition?.autoLapDistance?.toString() ?: "") }
     
     val sensors = remember(existingDefinition) {
@@ -78,14 +83,16 @@ fun WorkoutDefinitionEditScreen(
                                 iconName = iconName,
                                 sensors = sensors.toList(),
                                 baseType = baseType,
-                                autoLapDistance = autoLapDistance.toDoubleOrNull()
+                                autoLapDistance = autoLapDistance.toDoubleOrNull(),
+                                isIndoor = isIndoor
                             ) ?: WorkoutDefinition(
                                 id = definitionId ?: 0,
                                 name = name,
                                 iconName = iconName,
                                 sensors = sensors.toList(),
                                 baseType = baseType,
-                                autoLapDistance = autoLapDistance.toDoubleOrNull()
+                                autoLapDistance = autoLapDistance.toDoubleOrNull(),
+                                isIndoor = isIndoor
                             )
                             viewModel.saveDefinition(definition)
                             onBack()
@@ -124,10 +131,47 @@ fun WorkoutDefinitionEditScreen(
                     BaseTypePicker(selectedType = baseType, onTypeSelected = { 
                         baseType = it
                         iconName = suggestIconForBaseType(it)
+                        if (existingDefinition == null && !userTouchedIndoor) {
+                            isIndoor = BaseType.isDefaultIndoor(it)
+                        }
                         if (name.isEmpty()) {
                             name = getBaseTypeLabel(it, texts)
                         }
                     })
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("indoor_sport_checkbox")
+                        .toggleable(
+                            value = isIndoor,
+                            role = Role.Checkbox,
+                            onValueChange = { checked ->
+                                isIndoor = checked
+                                userTouchedIndoor = true
+                            }
+                        )
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = texts.DEF_INDOOR_SPORT,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = texts.DEF_INDOOR_SPORT_DESC,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Checkbox(
+                        checked = isIndoor,
+                        onCheckedChange = null
+                    )
                 }
             }
 
@@ -214,8 +258,13 @@ fun WorkoutDefinitionEditScreen(
                         
                         sensors[index] = newConfig
 
-                        // Logic: Location data (map) auto-recording if dependent sensors are recording
-                        val dependentOnLocation = listOf("altitude", "totalAscent", "totalDescent", "speedGps", "distanceGps")
+                        // Logic: Location data (map) auto-recording if dependent sensors are recording.
+                        // Dla sportu halowego (isIndoor=true) wysokość i przewyższenia działają z samego barometru bez GPS.
+                        val dependentOnLocation = if (isIndoor) {
+                            listOf("speedGps", "distanceGps")
+                        } else {
+                            listOf("altitude", "totalAscent", "totalDescent", "speedGps", "distanceGps")
+                        }
                         val anyRecordingRequiringGps = sensors.any { it.sensorId in dependentOnLocation && it.isRecording }
                         val mapIdx = sensors.indexOfFirst { it.sensorId == "map" }
                         if (mapIdx != -1 && anyRecordingRequiringGps && !sensors[mapIdx].isRecording) {

@@ -113,6 +113,8 @@ class WorkoutService : Service(), SensorEventListener {
     private var healthData: HealthData? = null
     @Volatile private var activeTexts: WearTexts = TextsWearPL
     private var sportDefinition: WorkoutDefinition? = null
+    @Volatile private var activeBaseType: String = "Other"
+    @Volatile private var activeIsIndoor: Boolean = false
     private var fallbackActivityName: String = ""
     private var totalCaloriesAcc = 0.0
     
@@ -246,6 +248,7 @@ class WorkoutService : Service(), SensorEventListener {
                             maxCalorieMin = 0.0,
                             durationSeconds = 0,
                             autoLapDistance = definition?.autoLapDistance,
+                            isIndoor = definition?.isIndoor ?: false,
                             isFinished = false // Startujemy z false
                         )
                         currentWorkoutId = workoutDao.insertWorkout(workout)
@@ -425,16 +428,41 @@ class WorkoutService : Service(), SensorEventListener {
             pointsList.addAll(existingPoints.takeLast(200))
         }
 
+        activeBaseType = existingWorkout?.baseType ?: sportDefinition?.baseType ?: "Other"
+        activeIsIndoor = existingWorkout?.isIndoor ?: sportDefinition?.isIndoor ?: false
+        val effectiveDefinitionForHardware = sportDefinition?.copy(isIndoor = activeIsIndoor)
+        requiredHardware = WorkoutHardwarePlanner.resolve(effectiveDefinitionForHardware).let { hw ->
+            if (effectiveDefinitionForHardware == null && activeIsIndoor) {
+                hw.copy(gps = false, gpsOnlyForAltitudeCalibration = false)
+            } else {
+                hw
+            }
+        }
+        gpsAltitudeCalibrated = false
         hasHardwareBarometer = sensorManager.getDefaultSensor(Sensor.TYPE_PRESSURE) != null
-        altitudeManager.reset(hasBarometer = hasHardwareBarometer)
-        val elevationSource = if (hasHardwareBarometer) ElevationSource.BAROMETER else ElevationSource.GPS
+        val hasLocationPermission =
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val useRelativeBarometer = hasHardwareBarometer && (activeIsIndoor || !hasLocationPermission)
+        val recoveredLastAltitude = existingPoints.lastOrNull { it.altitude != null }?.altitude ?: 0.0
+        altitudeManager.reset(
+            hasBarometer = hasHardwareBarometer,
+            relativeBarometerMode = useRelativeBarometer,
+            initialReferenceAltitude = recoveredLastAltitude
+        )
+        val elevationSource = when {
+            hasHardwareBarometer -> ElevationSource.BAROMETER
+            activeIsIndoor -> ElevationSource.NONE
+            else -> ElevationSource.GPS
+        }
         logger = WorkoutLogger(
             workoutDao = workoutDao,
             workoutId = currentWorkoutId,
             healthData = hData,
             sensorConfigs = sportDefinition?.sensors ?: emptyList(),
-            baseType = sportDefinition?.baseType ?: "Other",
-            elevationSource = elevationSource
+            baseType = activeBaseType,
+            elevationSource = elevationSource,
+            isIndoor = activeIsIndoor
         ).also {
             it.seedFromExistingPoints(existingPoints)
         }
@@ -450,12 +478,12 @@ class WorkoutService : Service(), SensorEventListener {
         
         setupOngoingActivity()
         
-        requiredHardware = WorkoutHardwarePlanner.resolve(sportDefinition)
-        gpsAltitudeCalibrated = false
         registerSensors()
         startTimer()
         startAutosave()
-        if (requiredHardware.gps) {
+        val shouldStartGps = requiredHardware.gps &&
+            !(requiredHardware.gpsOnlyForAltitudeCalibration && altitudeManager.isRelativeMode())
+        if (shouldStartGps) {
             applyGpsMode(WatchGpsMode.ACTIVE_HIGH_ACCURACY)
         }
         updateState(null)
@@ -674,14 +702,20 @@ class WorkoutService : Service(), SensorEventListener {
             
             val officialDistanceMeters = if (totalDistance > 0) totalDistance.toDouble() else distanceStepsMeters
             
+            val resolvedElevationSource = when {
+                hasHardwareBarometer -> ElevationSource.BAROMETER
+                activeIsIndoor -> ElevationSource.NONE
+                else -> ElevationSource.GPS
+            }
             val sessionStats = WorkoutMath.calculateSessionStats(
                 points = points,
                 durationSeconds = totalSeconds,
                 totalDistanceMeters = officialDistanceMeters,
                 totalSteps = currentSteps,
                 totalDistanceGpsMeters = totalDistance.toDouble(),
-                baseType = sportDefinition?.baseType ?: "Other",
-                elevationSource = if (hasHardwareBarometer) ElevationSource.BAROMETER else ElevationSource.GPS
+                baseType = activeBaseType,
+                elevationSource = resolvedElevationSource,
+                isIndoor = activeIsIndoor
             )
             
             val avgSpeedSteps = if (durationHours > 0) (distanceStepsMeters / 1000.0) / durationHours else 0.0
@@ -881,10 +915,13 @@ class WorkoutService : Service(), SensorEventListener {
                     lastLocation = location
                     speedKmH = location.speed * 3.6f
                     
-                    // Kalibracja wysokości barometru na podstawie stabilnych fixów GPS (lub fallback GPS bez barometru)
-                    val updatedAlt = altitudeManager.onGpsLocation(location)
-                    if (!hasHardwareBarometer && updatedAlt != null) {
-                        altitude = updatedAlt
+                    // Kalibracja wysokości barometru na podstawie stabilnych fixów GPS (lub fallback GPS bez barometru).
+                    // W trybie halowym bez sprzętowego barometru nie zapisujemy zaszumionej wysokości GPS.
+                    if (!activeIsIndoor || hasHardwareBarometer) {
+                        val updatedAlt = altitudeManager.onGpsLocation(location)
+                        if (!hasHardwareBarometer && updatedAlt != null) {
+                            altitude = updatedAlt
+                        }
                     }
                     if (requiredHardware.gpsOnlyForAltitudeCalibration && hasHardwareBarometer && !gpsAltitudeCalibrated && altitudeManager.isCalibrated()) {
                         // GPS włączony wyłącznie do kalibracji barometru — wyłączamy po stabilnej kalibracji
@@ -921,7 +958,7 @@ class WorkoutService : Service(), SensorEventListener {
 
     private fun updateGpsForPauseState(wasActive: Boolean) {
         val gpsStillNeeded = requiredHardware.gps &&
-            !(requiredHardware.gpsOnlyForAltitudeCalibration && hasHardwareBarometer && gpsAltitudeCalibrated)
+            !(requiredHardware.gpsOnlyForAltitudeCalibration && hasHardwareBarometer && (gpsAltitudeCalibrated || altitudeManager.isRelativeMode()))
         if (!gpsStillNeeded) return
         when (resolveGpsModeOnPauseToggle(wasActive = wasActive, nowPaused = status == WorkoutStatus.PAUSED)) {
             WatchGpsMode.PAUSED_KEEP_WARM -> {

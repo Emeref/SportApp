@@ -39,7 +39,8 @@ data class WorkoutExportDto(
     val bestPace1km: Double? = null,
     val autoLapDistance: Double? = null,
     val destinationLatitude: Double? = null,
-    val destinationLongitude: Double? = null
+    val destinationLongitude: Double? = null,
+    val isIndoor: Boolean = false
 )
 
 @Serializable

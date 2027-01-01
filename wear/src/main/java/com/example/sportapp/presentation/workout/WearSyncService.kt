@@ -24,6 +24,7 @@ import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
@@ -198,8 +199,12 @@ class WearSyncService : WearableListenerService() {
                         
                         scope.launch {
                             try {
-                                val type = object : TypeToken<List<WorkoutDefinition>>() {}.type
-                                val definitions: List<WorkoutDefinition> = gson.fromJson(json, type)
+                                val previousById = workoutDefinitionDao.getAllDefinitionsOnce().associateBy { it.id }
+                                val definitions = parseSyncedDefinitionsPreservingLegacyIndoor(
+                                    json = json,
+                                    previousById = previousById,
+                                    gson = gson
+                                )
                                 
                                 // Cel: Zawsze co najmniej 1 aktywność. Jeśli z telefonu przyszło 0, tworzymy standardową.
                                 // Jeśli przyszło >0, używamy TYLKO tych z telefonu (nie dodajemy lokalnej).
@@ -431,6 +436,31 @@ class WearSyncService : WearableListenerService() {
                     isFinished = true
                 )
             }.getOrNull()
+        }
+
+        internal fun parseSyncedDefinitionsPreservingLegacyIndoor(
+            json: String,
+            previousById: Map<Long, WorkoutDefinition>,
+            gson: Gson = Gson()
+        ): List<WorkoutDefinition> {
+            val root = JsonParser.parseString(json)
+            if (!root.isJsonArray) return emptyList()
+            val result = mutableListOf<WorkoutDefinition>()
+            for (element in root.asJsonArray) {
+                if (!element.isJsonObject) continue
+                val obj = element.asJsonObject
+                val parsed = gson.fromJson(obj, WorkoutDefinition::class.java) ?: continue
+                val hasExplicitIndoor = obj.has("isIndoor") && !obj.get("isIndoor").isJsonNull
+                val resolved = if (hasExplicitIndoor) {
+                    parsed
+                } else {
+                    val preservedIndoor = previousById[parsed.id]?.isIndoor
+                        ?: (parsed.baseType in com.example.sportapp.data.db.AppDatabase.DEFAULT_INDOOR_BASE_TYPES)
+                    parsed.copy(isIndoor = preservedIndoor)
+                }
+                result.add(resolved)
+            }
+            return result
         }
     }
 }

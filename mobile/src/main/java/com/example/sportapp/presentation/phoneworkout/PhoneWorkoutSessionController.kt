@@ -236,9 +236,11 @@ class PhoneWorkoutSessionController @Inject constructor(
                     ?: 0L
                 val durationSec = maxOf(persisted.elapsedSeconds, lastPointDurationSec, 1L)
 
+                val effectiveIsIndoor = workout.isIndoor || persisted.isIndoor
                 val elevationResult = ElevationProcessor.processPoints(
                     points = points,
-                    baseType = workout.baseType
+                    baseType = workout.baseType,
+                    isIndoor = effectiveIsIndoor
                 )
                 val hasAltitude = elevationResult.minAltitude != null || elevationResult.maxAltitude != null
 
@@ -300,6 +302,7 @@ class PhoneWorkoutSessionController @Inject constructor(
                     maxPressure = maxPressure,
                     minPressure = minPressure,
                     bestPace1km = bestPace1km,
+                    isIndoor = effectiveIsIndoor,
                     isFinished = true,
                     isSynced = false
                 )

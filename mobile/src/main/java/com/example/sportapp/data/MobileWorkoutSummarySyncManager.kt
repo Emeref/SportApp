@@ -44,7 +44,8 @@ data class WorkoutSummarySyncDto(
     @SerializedName("maxPressure") val maxPressure: Double? = null,
     @SerializedName("minPressure") val minPressure: Double? = null,
     @SerializedName("bestPace1km") val bestPace1km: Double? = null,
-    @SerializedName("autoLapDistance") val autoLapDistance: Double? = null
+    @SerializedName("autoLapDistance") val autoLapDistance: Double? = null,
+    @SerializedName("isIndoor") val isIndoor: Boolean = false
 )
 
 /**
@@ -155,7 +156,8 @@ class MobileWorkoutSummarySyncManager @Inject constructor(
             maxPressure = workout.maxPressure.finiteOrNull(),
             minPressure = workout.minPressure.finiteOrNull(),
             bestPace1km = workout.bestPace1km.finiteOrNull(),
-            autoLapDistance = workout.autoLapDistance.finiteOrNull()
+            autoLapDistance = workout.autoLapDistance.finiteOrNull(),
+            isIndoor = workout.isIndoor
         )
     }
 }

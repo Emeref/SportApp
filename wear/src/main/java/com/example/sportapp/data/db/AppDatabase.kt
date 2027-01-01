@@ -6,6 +6,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.sportapp.data.model.WorkoutDefinition
+import java.util.Locale
 
 @Database(
     entities = [
@@ -13,7 +14,7 @@ import com.example.sportapp.data.model.WorkoutDefinition
         WorkoutPointEntity::class, 
         WorkoutDefinition::class
     ], 
-    version = 25
+    version = 26
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -97,6 +98,77 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_workouts_activityName` ON `workouts` (`activityName`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_workouts_isSynced_isFinished` ON `workouts` (`isSynced`, `isFinished`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_workout_points_workoutId` ON `workout_points` (`workoutId`)")
+            }
+        }
+        val DEFAULT_INDOOR_BASE_TYPES: Set<String> = setOf(
+            "Bouldering",
+            "TreadmillRunning",
+            "StairClimbingMachine",
+            "CyclingStationary",
+            "Elliptical",
+            "RowingMachine",
+            "StrengthTraining",
+            "Calisthenics",
+            "Yoga",
+            "Pilates",
+            "Aerobics",
+            "Dancing",
+            "SwimmingPool",
+            "Squash",
+            "MartialArts"
+        )
+        val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                fun addColumnIfNotExists(table: String, column: String, definition: String) {
+                    var exists = false
+                    db.query("PRAGMA table_info($table)").use { cursor ->
+                        val nameIndex = cursor.getColumnIndex("name")
+                        if (nameIndex != -1) {
+                            while (cursor.moveToNext()) {
+                                if (cursor.getString(nameIndex) == column) {
+                                    exists = true
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    if (!exists) {
+                        db.execSQL("ALTER TABLE $table ADD COLUMN $column $definition")
+                    }
+                }
+
+                addColumnIfNotExists("workout_definitions", "isIndoor", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfNotExists("workouts", "isIndoor", "INTEGER NOT NULL DEFAULT 0")
+
+                val indoorInClause = DEFAULT_INDOOR_BASE_TYPES.joinToString(",") { "'$it'" }
+                db.execSQL("UPDATE workout_definitions SET isIndoor = 1 WHERE baseType IN ($indoorInClause)")
+                db.execSQL("UPDATE workouts SET isIndoor = 1 WHERE baseType IN ($indoorInClause)")
+
+                val indoorDefinitionNames = mutableSetOf<String>()
+                db.query("SELECT name FROM workout_definitions WHERE isIndoor = 1").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val normalized = cursor.getString(0)?.trim()?.lowercase(Locale.ROOT)
+                        if (!normalized.isNullOrEmpty()) {
+                            indoorDefinitionNames.add(normalized)
+                        }
+                    }
+                }
+
+                if (indoorDefinitionNames.isNotEmpty()) {
+                    val idsToMarkIndoor = mutableListOf<Long>()
+                    db.query("SELECT id, activityName FROM workouts WHERE isIndoor = 0").use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val id = cursor.getLong(0)
+                            val normalized = cursor.getString(1)?.trim()?.lowercase(Locale.ROOT)
+                            if (normalized != null && normalized in indoorDefinitionNames) {
+                                idsToMarkIndoor.add(id)
+                            }
+                        }
+                    }
+                    for (id in idsToMarkIndoor) {
+                        db.execSQL("UPDATE workouts SET isIndoor = 1 WHERE id = ?", arrayOf<Any>(id))
+                    }
+                }
             }
         }
     }

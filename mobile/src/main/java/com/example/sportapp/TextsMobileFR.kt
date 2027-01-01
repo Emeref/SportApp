@@ -303,6 +303,8 @@ object TextsMobileFR : MobileTexts {
     override val DEF_VISIBILITY = "Visibilité"
     override val DEF_RECORD = "Enregistrer"
     override val DEF_BASE_TYPE = "Type de base"
+    override val DEF_INDOOR_SPORT = "Sport en salle"
+    override val DEF_INDOOR_SPORT_DESC = "Sans vent : dénivelé plus sensible (dès 1,5 m) et baromètre sans GPS"
     override val DEF_FINISH = "Terminer"
     override val DEF_SELECT_ICON_TITLE = "Choisir l'icône"
 

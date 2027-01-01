@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.ColumnInfo
+import com.google.gson.annotations.SerializedName
 
 @Keep
 @Entity(
@@ -54,7 +55,10 @@ data class WorkoutEntity(
     
     // Pola dla zgodności z mobile
     val destinationLatitude: Double? = null,
-    val destinationLongitude: Double? = null
+    val destinationLongitude: Double? = null,
+    @ColumnInfo(defaultValue = "0")
+    @SerializedName("isIndoor")
+    val isIndoor: Boolean = false
 )
 
 @Keep

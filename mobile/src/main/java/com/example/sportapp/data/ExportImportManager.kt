@@ -108,7 +108,8 @@ class ExportImportManager @Inject constructor(
         bestPace1km = bestPace1km,
         autoLapDistance = autoLapDistance,
         destinationLatitude = destinationLatitude,
-        destinationLongitude = destinationLongitude
+        destinationLongitude = destinationLongitude,
+        isIndoor = isIndoor
     )
 
     private fun WorkoutExportDto.toEntity() = WorkoutEntity(
@@ -140,7 +141,8 @@ class ExportImportManager @Inject constructor(
         bestPace1km = bestPace1km,
         autoLapDistance = autoLapDistance,
         destinationLatitude = destinationLatitude,
-        destinationLongitude = destinationLongitude
+        destinationLongitude = destinationLongitude,
+        isIndoor = isIndoor
     )
 
     private fun WorkoutPointEntity.toDto() = WorkoutPointExportDto(

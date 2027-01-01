@@ -1,10 +1,12 @@
 package com.example.sportapp.data.model
 
 import androidx.annotation.Keep
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.sportapp.TextsWearPL
 import com.example.sportapp.WearTexts
+import com.google.gson.annotations.SerializedName
 
 enum class WorkoutSensor(val id: String, val getLabel: (WearTexts) -> String) {
     HEART_RATE("bpm", { it.SENSOR_HEART_RATE }),
@@ -77,5 +79,8 @@ data class WorkoutDefinition(
     val isDefault: Boolean = false,
     val sortOrder: Int = 0,
     val displayOrder: Int = 0,
-    val autoLapDistance: Double? = null
+    val autoLapDistance: Double? = null,
+    @ColumnInfo(defaultValue = "0")
+    @SerializedName("isIndoor")
+    val isIndoor: Boolean = false
 )

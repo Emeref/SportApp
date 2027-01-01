@@ -152,7 +152,8 @@ interface WorkoutDao {
                     id = existing.id,
                     hcSessionId = existing.hcSessionId ?: safeSummary.hcSessionId,
                     destinationLatitude = existing.destinationLatitude ?: safeSummary.destinationLatitude,
-                    destinationLongitude = existing.destinationLongitude ?: safeSummary.destinationLongitude
+                    destinationLongitude = existing.destinationLongitude ?: safeSummary.destinationLongitude,
+                    isIndoor = existing.isIndoor || safeSummary.isIndoor
                 )
             )
             existing.id

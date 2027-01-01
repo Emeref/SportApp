@@ -608,4 +608,311 @@ class ElevationMigrationManagerTest {
         assertEquals(0, storedVersion)
         assertEquals(77.0, db.workoutDao().getWorkoutById(workoutId)!!.totalAscent ?: 0.0, 0.01)
     }
+
+    @Test
+    fun `v1 to v2 recalculates only indoor workouts, excludes outdoor from backup, keeps flat gym at 0, and supports rollback`() = runBlocking {
+        // Użytkownik po migracji v1 (np. aktualizacja z 0.6.0 -> 0.7.0)
+        storedVersion = 1
+
+        // 1. Outdoor workout (isIndoor = false) z intencjonalną wartością 12.34 m — NIE może być ruszony ani zapisany w backupie!
+        val outdoorId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Spacer",
+                baseType = BaseType.WALKING,
+                startTime = 1_703_000_000_000L,
+                durationFormatted = "01:00",
+                durationSeconds = 60L,
+                totalAscent = 12.34,
+                totalDescent = 11.22,
+                isIndoor = false,
+                isFinished = true
+            )
+        )
+        db.workoutDao().insertPoints(createNoisyWalkPoints(outdoorId, 60))
+
+        // 2. Indoor bouldering (isIndoor = true, bez pressure!) z realnym boulderem +2.8 m wcześniej wyzerowanym do 0.0 m
+        val boulderId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Wspinaczka ",
+                baseType = BaseType.BOULDERING,
+                startTime = 1_703_010_000_000L,
+                durationFormatted = "00:20",
+                durationSeconds = 20L,
+                totalAscent = 0.0,
+                totalDescent = 0.0,
+                isIndoor = true,
+                isFinished = true
+            )
+        )
+        val boulderAlts = listOf(0.0, 0.0, 0.0, 0.0, 0.7, 1.4, 2.1, 2.8, 2.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        db.workoutDao().insertPoints(
+            boulderAlts.mapIndexed { idx, alt ->
+                WorkoutPointEntity(
+                    workoutId = boulderId,
+                    time = String.format(Locale.US, "00:00:%02d", idx),
+                    latitude = null,
+                    longitude = null,
+                    bpm = 130,
+                    steps = 0,
+                    stepsMin = null,
+                    distanceSteps = null,
+                    distanceGps = null,
+                    speedGps = null,
+                    speedSteps = null,
+                    altitude = alt,
+                    totalAscent = 0.0,
+                    totalDescent = 0.0,
+                    calorieMin = 5.0,
+                    calorieSum = idx * 0.1,
+                    pressure = null
+                )
+            }
+        )
+
+        // 3. Płaska siłownia halowa (isIndoor = true) z szumem +/-1.0 m -> nadal 0.0 m
+        val gymId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Siłownia",
+                baseType = BaseType.STRENGTH_TRAINING,
+                startTime = 1_703_020_000_000L,
+                durationFormatted = "00:20",
+                durationSeconds = 20L,
+                totalAscent = 0.0,
+                totalDescent = 0.0,
+                isIndoor = true,
+                isFinished = true
+            )
+        )
+        db.workoutDao().insertPoints(
+            (0 until 20).map { idx ->
+                WorkoutPointEntity(
+                    workoutId = gymId,
+                    time = String.format(Locale.US, "00:00:%02d", idx),
+                    latitude = null,
+                    longitude = null,
+                    bpm = 110,
+                    steps = null,
+                    stepsMin = null,
+                    distanceSteps = null,
+                    distanceGps = null,
+                    speedGps = null,
+                    speedSteps = null,
+                    altitude = if (idx % 2 == 0) 1.0 else -1.0,
+                    totalAscent = 0.0,
+                    totalDescent = 0.0,
+                    calorieMin = 4.0,
+                    calorieSum = idx * 0.08,
+                    pressure = null
+                )
+            }
+        )
+
+        var backupSnapshotText: String? = null
+        val manager = ElevationMigrationManager(
+            context = context,
+            workoutDao = db.workoutDao(),
+            workoutDefinitionDao = db.workoutDefinitionDao(),
+            lapManager = LapManager(),
+            settingsManager = settingsManager,
+            postWriteHook = { id ->
+                if (id == boulderId) {
+                    val backupFile = File(
+                        File(context.filesDir, ElevationMigrationManager.BACKUP_DIR_NAME),
+                        "pre_migration_v2.json"
+                    )
+                    backupSnapshotText = backupFile.takeIf { it.exists() }?.readText()
+                }
+            }
+        )
+
+        val report = manager.runMigrationIfNeeded()
+        assertNotNull(report)
+        assertEquals(2, report!!.recalculatedCount)
+        assertEquals(1, report.skippedCount)
+        assertTrue(report.failedItems.isEmpty())
+        assertEquals(ElevationMigrationManager.TARGET_MIGRATION_VERSION, storedVersion)
+
+        // Outdoor nietknięty i nieobecny w pre_migration_v2.json (filtrowanie PRZED backupem!)
+        val outdoorAfter = db.workoutDao().getWorkoutById(outdoorId)!!
+        assertEquals(12.34, outdoorAfter.totalAscent ?: 0.0, 0.001)
+        assertEquals(11.22, outdoorAfter.totalDescent ?: 0.0, 0.001)
+        assertNotNull(backupSnapshotText)
+        assertTrue("Backup v2 must contain indoor workout", backupSnapshotText!!.contains("Wspinaczka "))
+        assertFalse("Backup v2 must NOT serialize outdoor workouts when upgrading from v1", backupSnapshotText!!.contains("\"Spacer\""))
+
+        // Indoor bouldering przeliczony na ~2.6m, płaska siłownia 0.0m
+        val boulderAfter = db.workoutDao().getWorkoutById(boulderId)!!
+        assertTrue("Expected migrated boulder ascent >= 2.4m, got ${boulderAfter.totalAscent}", (boulderAfter.totalAscent ?: 0.0) >= 2.4)
+        assertTrue("Expected migrated boulder descent >= 2.4m, got ${boulderAfter.totalDescent}", (boulderAfter.totalDescent ?: 0.0) >= 2.4)
+
+        val gymAfter = db.workoutDao().getWorkoutById(gymId)!!
+        assertEquals(0.0, gymAfter.totalAscent ?: -1.0, 0.01)
+        assertEquals(0.0, gymAfter.totalDescent ?: -1.0, 0.01)
+
+        // Idempotentność przy ponownym uruchomieniu
+        assertNull(manager.runMigrationIfNeeded())
+    }
+
+    @Test
+    fun `v1 to v2 rolls back corrupted indoor workout 1to1 and retains backup without outdoor workouts`() = runBlocking {
+        storedVersion = 1
+
+        val outdoorId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Spacer",
+                baseType = BaseType.WALKING,
+                startTime = 1_703_030_000_000L,
+                durationFormatted = "01:00",
+                durationSeconds = 60L,
+                totalAscent = 10.0,
+                totalDescent = 9.0,
+                isIndoor = false,
+                isFinished = true
+            )
+        )
+        db.workoutDao().insertPoints(createNoisyWalkPoints(outdoorId, 60))
+
+        val indoorId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Wspinaczka ",
+                baseType = BaseType.BOULDERING,
+                startTime = 1_703_040_000_000L,
+                durationFormatted = "00:15",
+                durationSeconds = 15L,
+                totalAscent = 0.0,
+                totalDescent = 0.0,
+                isIndoor = true,
+                isFinished = true
+            )
+        )
+        val originalPoints = listOf(0.0, 0.0, 0.0, 0.0, 0.7, 1.4, 2.1, 2.8, 2.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0).mapIndexed { idx, alt ->
+            WorkoutPointEntity(
+                workoutId = indoorId,
+                time = String.format(Locale.US, "00:00:%02d", idx),
+                latitude = null,
+                longitude = null,
+                bpm = 130,
+                steps = 0,
+                stepsMin = null,
+                distanceSteps = null,
+                distanceGps = null,
+                speedGps = null,
+                speedSteps = null,
+                altitude = alt,
+                totalAscent = 0.0,
+                totalDescent = 0.0,
+                calorieMin = 5.0,
+                calorieSum = idx * 0.1,
+                pressure = null
+            )
+        }
+        db.workoutDao().insertPoints(originalPoints)
+        val savedOriginalWorkout = db.workoutDao().getWorkoutById(indoorId)!!
+        val savedOriginalPoints = db.workoutDao().getPointsForWorkout(indoorId)
+
+        val manager = ElevationMigrationManager(
+            context = context,
+            workoutDao = db.workoutDao(),
+            workoutDefinitionDao = db.workoutDefinitionDao(),
+            lapManager = LapManager(),
+            settingsManager = settingsManager,
+            postWriteHook = { id ->
+                if (id == indoorId) {
+                    val pts = db.workoutDao().getPointsForWorkout(indoorId)
+                    db.workoutDao().deletePointsForWorkout(indoorId)
+                    db.workoutDao().insertPoints(pts.dropLast(2))
+                }
+            }
+        )
+
+        val report = manager.runMigrationIfNeeded()
+        assertNotNull(report)
+        assertEquals(0, report!!.recalculatedCount)
+        assertEquals(1, report.failedItems.size)
+        assertEquals(indoorId, report.failedItems.first().workoutId)
+        assertNotNull(report.backupFilePath)
+        val backupFile = File(report.backupFilePath!!)
+        assertTrue(backupFile.exists())
+        val backupJson = backupFile.readText()
+        assertTrue(backupJson.contains("Wspinaczka "))
+        assertFalse(backupJson.contains("\"Spacer\""))
+
+        // 1:1 rollback zweryfikowany
+        assertEquals(savedOriginalWorkout, db.workoutDao().getWorkoutById(indoorId))
+        assertEquals(savedOriginalPoints, db.workoutDao().getPointsForWorkout(indoorId))
+        assertEquals(10.0, db.workoutDao().getWorkoutById(outdoorId)!!.totalAscent ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `v0 to v2 migrates both outdoor with 3m profile and indoor without pressure with 1_5m profile in one pass`() = runBlocking {
+        storedVersion = 0
+
+        val outdoorId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Spacer",
+                baseType = BaseType.WALKING,
+                startTime = 1_703_050_000_000L,
+                durationFormatted = "01:00",
+                durationSeconds = 60L,
+                totalAscent = 55.0,
+                totalDescent = 54.0,
+                isIndoor = false,
+                isFinished = true
+            )
+        )
+        db.workoutDao().insertPoints(createNoisyWalkPoints(outdoorId, 60))
+
+        val indoorId = db.workoutDao().insertWorkout(
+            WorkoutEntity(
+                activityName = "Wspinaczka ",
+                baseType = BaseType.BOULDERING,
+                startTime = 1_703_060_000_000L,
+                durationFormatted = "00:15",
+                durationSeconds = 15L,
+                totalAscent = 0.0,
+                totalDescent = 0.0,
+                isIndoor = true,
+                isFinished = true
+            )
+        )
+        val boulderAlts = listOf(0.0, 0.0, 0.0, 0.0, 0.7, 1.4, 2.1, 2.8, 2.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        db.workoutDao().insertPoints(
+            boulderAlts.mapIndexed { idx, alt ->
+                WorkoutPointEntity(
+                    workoutId = indoorId,
+                    time = String.format(Locale.US, "00:00:%02d", idx),
+                    latitude = null,
+                    longitude = null,
+                    bpm = 130,
+                    steps = 0,
+                    stepsMin = null,
+                    distanceSteps = null,
+                    distanceGps = null,
+                    speedGps = null,
+                    speedSteps = null,
+                    altitude = alt,
+                    totalAscent = 0.0,
+                    totalDescent = 0.0,
+                    calorieMin = 5.0,
+                    calorieSum = idx * 0.1,
+                    pressure = null
+                )
+            }
+        )
+
+        val manager = ElevationMigrationManager(
+            context = context,
+            workoutDao = db.workoutDao(),
+            workoutDefinitionDao = db.workoutDefinitionDao(),
+            lapManager = LapManager(),
+            settingsManager = settingsManager
+        )
+
+        val report = manager.runMigrationIfNeeded()
+        assertNotNull(report)
+        assertEquals(2, report!!.recalculatedCount)
+        assertTrue(report.failedItems.isEmpty())
+        assertEquals(0.0, db.workoutDao().getWorkoutById(outdoorId)!!.totalAscent ?: -1.0, 0.01)
+        assertTrue((db.workoutDao().getWorkoutById(indoorId)!!.totalAscent ?: 0.0) >= 2.4)
+    }
 }
