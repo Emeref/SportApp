@@ -2,8 +2,6 @@ package com.example.sportapp.presentation.stats
 
 import android.content.ClipData
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -772,12 +770,7 @@ fun MapSection(
     }
 
     val renderedRoute = remember(data.route) { LttbDownsampler.decimatePolyline(data.route) }
-    val finishFlagBitmap = remember(context) {
-        val raw = BitmapFactory.decodeResource(context.resources, R.drawable.finish_flag)
-        val scaled = Bitmap.createScaledBitmap(raw, 100, 100, true)
-        if (scaled !== raw) raw.recycle()
-        scaled
-    }
+    val finishFlagAsset = rememberFinishFlagMarkerAsset()
 
     Box(modifier = Modifier.fillMaxWidth().height(250.dp).padding(horizontal = 16.dp).clip(RoundedCornerShape(12.dp))) {
         GoogleMap(
@@ -795,21 +788,22 @@ fun MapSection(
             onMapClick = { onMapClick() }
         ) {
             val startIcon = remember { BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN) }
-            val finishIcon = remember(finishFlagBitmap) { BitmapDescriptorFactory.fromBitmap(finishFlagBitmap) }
+            val finishIcon = remember(finishFlagAsset) { BitmapDescriptorFactory.fromBitmap(finishFlagAsset.bitmap) }
 
             Polyline(points = renderedRoute, color = Color(settings.trackColor), width = 10f)
             
             if (data.route.isNotEmpty()) {
                 Marker(
-                    state = rememberMarkerState(position = data.route.first()),
+                    state = rememberSyncedMarkerState(position = data.route.first()),
                     icon = startIcon,
                     title = texts.DETAIL_MAP_START
                 )
                 Marker(
-                    state = rememberMarkerState(position = data.route.last()),
+                    state = rememberSyncedMarkerState(position = data.route.last()),
                     icon = finishIcon,
                     title = texts.DETAIL_MAP_FINISH,
-                    anchor = Offset(0.5f, 1.0f)
+                    anchor = finishFlagAsset.anchor,
+                    infoWindowAnchor = Offset(0.5f, 0.0f)
                 )
             }
 
@@ -927,12 +921,7 @@ fun FullScreenMap(
     }
 
     val renderedRoute = remember(data.route) { LttbDownsampler.decimatePolyline(data.route) }
-    val finishFlagBitmap = remember(context) {
-        val raw = BitmapFactory.decodeResource(context.resources, R.drawable.finish_flag)
-        val scaled = Bitmap.createScaledBitmap(raw, 100, 100, true)
-        if (scaled !== raw) raw.recycle()
-        scaled
-    }
+    val finishFlagAsset = rememberFinishFlagMarkerAsset()
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GoogleMap(
@@ -949,21 +938,22 @@ fun FullScreenMap(
             ),
         ) {
             val startIcon = remember { BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN) }
-            val finishIcon = remember(finishFlagBitmap) { BitmapDescriptorFactory.fromBitmap(finishFlagBitmap) }
+            val finishIcon = remember(finishFlagAsset) { BitmapDescriptorFactory.fromBitmap(finishFlagAsset.bitmap) }
 
             Polyline(points = renderedRoute, color = Color(settings.trackColor), width = 10f)
 
             if (data.route.isNotEmpty()) {
                 Marker(
-                    state = rememberMarkerState(position = data.route.first()),
+                    state = rememberSyncedMarkerState(position = data.route.first()),
                     icon = startIcon,
                     title = texts.DETAIL_MAP_START
                 )
                 Marker(
-                    state = rememberMarkerState(position = data.route.last()),
+                    state = rememberSyncedMarkerState(position = data.route.last()),
                     icon = finishIcon,
                     title = texts.DETAIL_MAP_FINISH,
-                    anchor = Offset(0.5f, 1.0f)
+                    anchor = finishFlagAsset.anchor,
+                    infoWindowAnchor = Offset(0.5f, 0.0f)
                 )
             }
 

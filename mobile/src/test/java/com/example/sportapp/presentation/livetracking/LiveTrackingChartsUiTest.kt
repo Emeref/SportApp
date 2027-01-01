@@ -6,9 +6,14 @@ import android.content.Context
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -422,5 +427,115 @@ class LiveTrackingChartsUiTest {
         composeTestRule.onRoot().performTouchInput { swipeRight() }
         composeTestRule.waitForIdle()
         assertEquals(LiveTrackingTab.TRACKING, vm.selectedTab.value)
+    }
+
+    @Test
+    fun `TopAppBar does not duplicate drawer pause or stop buttons and Hamburger drawer exposes all controls`() {
+        val defWith8Sensors = WorkoutDefinition(
+            id = 5L,
+            name = "Bieg testowy",
+            iconName = "DirectionsRun",
+            sensors = listOf(
+                SensorConfig(WorkoutSensor.MAP.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.HEART_RATE.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.SPEED_GPS.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.DISTANCE_GPS.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.ALTITUDE.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.STEPS.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.CALORIES_SUM.id, isVisible = true, isRecording = true),
+                SensorConfig(WorkoutSensor.STEPS_PER_MINUTE.id, isVisible = true, isRecording = true)
+            ),
+            baseType = BaseType.RUNNING
+        )
+        val repository = FakeWorkoutRepository().apply {
+            definitions.value = listOf(defWith8Sensors)
+        }
+        val vm = createViewModel(repository = repository)
+        vm.setActiveDefinition(5L)
+        vm.processLiveMetrics(
+            LiveMetricsPayload(
+                timestamp = System.currentTimeMillis(),
+                startTime = 20_000L,
+                definitionId = 5L,
+                duration = "04:20",
+                status = "ACTIVE",
+                metrics = mapOf(
+                    WorkoutSensor.HEART_RATE.id to "148",
+                    WorkoutSensor.SPEED_GPS.id to "10.5 km/h",
+                    WorkoutSensor.DISTANCE_GPS.id to "720 m",
+                    WorkoutSensor.ALTITUDE.id to "152 m",
+                    WorkoutSensor.STEPS.id to "612",
+                    WorkoutSensor.CALORIES_SUM.id to "55 kcal",
+                    WorkoutSensor.STEPS_PER_MINUTE.id to "168"
+                )
+            )
+        )
+
+        var backCalled = false
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalMobileTexts provides TextsMobilePL,
+                LocalFeatureFlags provides AppFeatureFlags(isLiveTrackingEnabled = true, isLiveChartsEnabled = true)
+            ) {
+                LiveTrackingScreen(
+                    viewModel = vm,
+                    onBack = { backCalled = true },
+                    mapContent = { Box(it) }
+                )
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        composeTestRule.waitForIdle()
+
+        // TopAppBar must NOT duplicate Pause/Stop icons that live in the side drawer
+        composeTestRule.onNodeWithContentDescription(TextsMobilePL.LIVE_TRACKING_ACTION_PAUSE).assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription(TextsMobilePL.LIVE_TRACKING_ACTION_STOP).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("live_drawer_menu_button").assertIsDisplayed()
+
+        // Open Hamburger drawer
+        composeTestRule.onNodeWithTag("live_drawer_menu_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("live_drawer_pause_item").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("live_drawer_stop_item").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("live_drawer_keep_screen_on").assertIsDisplayed().assertIsOn()
+        composeTestRule.onNodeWithTag("live_drawer_ambient_mode").assertIsDisplayed().assertIsOff()
+        composeTestRule.onNodeWithTag("live_drawer_exit_item").assertIsDisplayed()
+
+        // Toggle keepScreenOn off and Ambient mode on
+        composeTestRule.onNodeWithTag("live_drawer_keep_screen_on").performClick()
+        composeTestRule.onNodeWithTag("live_drawer_ambient_mode").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(false, vm.keepScreenOn.value)
+        assertEquals(true, vm.isAmbientMode.value)
+        composeTestRule.onNodeWithTag("live_drawer_keep_screen_on").assertIsOff()
+        composeTestRule.onNodeWithTag("live_drawer_ambient_mode").assertIsOn()
+
+        // Ambient mode renders max 6 primary widgets (excluding 7th sensor CADENCE and MAP)
+        composeTestRule.onNodeWithTag("live_ambient_content").assertIsDisplayed()
+        composeTestRule.onAllNodesWithTag("live_ambient_widget").assertCountEquals(6)
+        // Charts toggle is hidden in ambient mode
+        composeTestRule.onNodeWithContentDescription(TextsMobilePL.LIVE_TAB_CHARTS).assertDoesNotExist()
+
+        // Click Stop in drawer -> opens confirmation dialog
+        composeTestRule.onNodeWithTag("live_drawer_stop_item").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(TextsMobilePL.LIVE_TRACKING_STOP_CONFIRM_TITLE).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TextsMobilePL.SETTINGS_CANCEL).performClick()
+        composeTestRule.waitForIdle()
+
+        // Uncheck Ambient mode -> exits ambient and restores normal charts toggle
+        composeTestRule.onNodeWithTag("live_drawer_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("live_drawer_ambient_mode").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(false, vm.isAmbientMode.value)
+        composeTestRule.onNodeWithTag("live_ambient_content").assertDoesNotExist()
+
+        // Exit to home item invokes onBack
+        composeTestRule.onNodeWithTag("live_drawer_exit_item").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(true, backCalled)
     }
 }

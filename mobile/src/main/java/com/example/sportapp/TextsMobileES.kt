@@ -675,4 +675,11 @@ object TextsMobileES : MobileTexts {
     override val PHONE_WORKOUT_CHARTS_WAITING = "Recopilando datos de gráficos del teléfono..."
     override val PERM_ACTIVITY_DENIED_TITLE = "Permiso de actividad física denegado"
     override val PERM_ACTIVITY_DENIED_DESC = "Activa el permiso de actividad física en los ajustes para contar pasos y cadencia desde el teléfono."
+
+    // Live Tracking Side Drawer & Ambient Mode
+    override val LIVE_DRAWER_MENU = "Menú de entrenamiento"
+    override val LIVE_DRAWER_KEEP_SCREEN_ON = "Mantener pantalla encendida"
+    override val LIVE_DRAWER_AMBIENT_MODE = "Modo ambiente"
+    override val LIVE_DRAWER_AMBIENT_DESC = "Pantalla negra con 6 widgets principales"
+    override val LIVE_DRAWER_EXIT_TO_HOME = "Volver a la pantalla principal"
 }

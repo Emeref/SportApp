@@ -1116,4 +1116,25 @@ class LiveTrackingViewModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun `keepScreenOn and isAmbientMode persist in SavedStateHandle and clearLiveTrackingData resets ambient mode`() {
+        val savedState = SavedStateHandle()
+        val vm1 = createViewModel(savedStateHandle = savedState)
+        assertTrue(vm1.keepScreenOn.value)
+        assertFalse(vm1.isAmbientMode.value)
+
+        vm1.setKeepScreenOn(false)
+        vm1.setAmbientMode(true)
+        assertFalse(vm1.keepScreenOn.value)
+        assertTrue(vm1.isAmbientMode.value)
+
+        // Simulating rotation/process recreation with same SavedStateHandle preserves both flags
+        val vm2 = createViewModel(savedStateHandle = savedState)
+        assertFalse(vm2.keepScreenOn.value)
+        assertTrue(vm2.isAmbientMode.value)
+
+        vm2.clearLiveTrackingData()
+        assertFalse("Clearing live workout must exit ambient mode", vm2.isAmbientMode.value)
+    }
 }
