@@ -4,6 +4,22 @@ Wszystkie istotne zmiany w aplikacji SportApp (`:mobile` i `:wear`) są dokument
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-01
+
+### Dodano
+- Boczny pasek opcji (menu Hamburger `☰`, `ModalNavigationDrawer`) na ekranie `LiveTrackingScreen` (`:mobile`) z akcjami **Wstrzymaj / Wznów**, **Zakończ trening**, przełącznikiem **„Ekran zawsze włączony”** (`FLAG_KEEP_SCREEN_ON`, domyślnie włączony, stan w `SavedStateHandle`), przełącznikiem **„Tryb Ambient”** oraz **„Wróć do ekranu głównego”**; dodano obsługę `BackHandler` oraz automatyczne zamykanie menu przy blokadzie ekranu lub wejściu w mapę pełnoekranową.
+- **Tryb Ambient** w `LiveTrackingScreen` (`:mobile`): czarne tło AMOLED (`#000000`) z kontrastowym czasem treningu oraz siatką maksymalnie 6 głównych metryk (bez mapy i wykresów, z wstrzymanym potokiem wykresów Vico i wyłączoną animacją kamery mapy), utrzymywany aż do odznaczenia lub zakończenia sesji.
+- Komplet 5 nowych kluczy tłumaczeń bocznego menu i trybu Ambient (`LIVE_DRAWER_MENU`, `LIVE_DRAWER_KEEP_SCREEN_ON`, `LIVE_DRAWER_AMBIENT_MODE`, `LIVE_DRAWER_AMBIENT_DESC`, `LIVE_DRAWER_EXIT_TO_HOME`) we wszystkich 7 językach `MobileTexts` (`PL`, `EN`, `DE`, `ES`, `FR`, `IT`, `PT`).
+- Wspólny helper `MapMarkerHelper` (`:mobile`) z proporcjonalnym skalowaniem w `dp`, jasną obwódką kontrastową dla ciemnego motywu, bezpiecznym zwalnianiem bitmap pośrednich (`recycle()`) oraz synchronizacją pozycji markera (`rememberSyncedMarkerState`) po przycinaniu trasy.
+- Nowe i rozszerzone testy jednostkowe i Compose UI (`MapMarkerHelperTest`, `LiveTrackingViewModelTest`, `LiveTrackingChartsUiTest` — `290/290` zielonych: `213` `:mobile`, `77` `:wear`).
+
+### Zmieniono
+- Podniesiono wersję aplikacji w `gradle.properties` do `0.8.0` (`APP_BASE_VERSION_CODE=9`: `:mobile = 10009`, `:wear = 20009`).
+- Uproszczono `TopAppBar` na ekranie `LiveTrackingScreen`: usunięto zdublowane przyciski Pauza i Stop przeniesione do bocznego menu (pozostawiono menu Hamburger `☰`, przełącznik Wykresy/Mapa oraz Blokadę ekranu; w Trybie Ambient wyłącznie Hamburger i Blokada).
+
+### Naprawiono
+- Precyzyjne zakotwiczenie znacznika mety (`finish_flag.png`) na wszystkich 5 mapach w `:mobile` (`ActivityDetailScreen`: `MapCard`, `FullScreenMap`; `ActivityCompareScreen`: `CompareMap`, `FullScreenCompareMap`, `MapSmall`), tak aby linia trasy kończyła się dokładnie pod dolną podstawą drzewca flagi (`FINISH_FLAG_POLE_CENTER_X_RATIO = 33.5f / 459f`, `v = 1.0f`).
+
 ## [0.7.0] - 2027-01-01
 
 ### Dodano
